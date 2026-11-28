@@ -70,7 +70,7 @@ func TestFixtureIDsMatchRealmUsers(t *testing.T) {
 		}
 	}
 
-	if _, err := profiles.NewStore(fixtures.Profiles); err != nil {
+	if _, err := profiles.ParseSeed(fixtures.Profiles); err != nil {
 		t.Fatal(err)
 	}
 	var ps []profiles.Profile

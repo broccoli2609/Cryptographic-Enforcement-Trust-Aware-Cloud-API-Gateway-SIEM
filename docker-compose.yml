@@ -63,6 +63,9 @@ services:
       retries: 3
       start_period: 5s
 
+  # profile-api — tuần 10 Secure Storage (SR-13, M9, luật 8): display_name + salary_band chỉ lưu dạng
+  # ciphertext Vault Transit pii-enc trong /data/profiles.json (volume profile-data). Vault lỗi → 503
+  # storage_unavailable, không bao giờ ghi/trả plaintext. Token Vault là Docker secret.
   profile-api:
     build:
       context: ./workloads
@@ -71,7 +74,15 @@ services:
     image: topic09/profile-api:dev
     environment:
       LISTEN_ADDR: ":8082"
-    networks: [backend]
+      VAULT_ADDR: http://vault:8200                  # ghi cứng, không lấy từ dữ liệu
+      VAULT_KEY_NAME: pii-enc                        # TÊN khoá Transit (không phải bí mật)
+      VAULT_TOKEN_FILE: /run/secrets/vault_token_profile   # Docker secret, không phải biến môi trường
+      DATA_FILE: /data/profiles.json
+    secrets: [vault_token_profile]
+    volumes:
+      - profile-data:/data                           # chỉ chứa ciphertext; image tạo sẵn /data thuộc 65532
+    # backend: nhận request từ Envoy (TB3); kms: gọi Vault (TB4). KHÔNG có "ports".
+    networks: [backend, kms]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -80,7 +91,32 @@ services:
       interval: 10s
       timeout: 3s
       retries: 3
-      start_period: 5s
+      start_period: 15s
+    depends_on:
+      vault-init: { condition: service_completed_successfully }
+
+  # Lệnh bảo trì MỘT LẦN (không chạy khi `docker compose up` — profile "maintenance"): rewrap mọi
+  # ciphertext của profile-api lên version mới nhất của pii-enc sau khi xoay khoá (ST2, runbook):
+  #   docker compose stop profile-api && docker compose run --rm profile-rewrap && docker compose start profile-api
+  # Token riêng CHỈ có quyền transit/rewrap/pii-enc — không giải mã được, và profile-api đang chạy
+  # không có quyền này. profile-api còn chạy thì lệnh từ chối (khoá /data/.lock).
+  profile-rewrap:
+    image: topic09/profile-api:dev
+    profiles: [maintenance]
+    command: ["-rewrap"]
+    environment:
+      VAULT_ADDR: http://vault:8200
+      VAULT_KEY_NAME: pii-enc
+      VAULT_TOKEN_FILE: /run/secrets/vault_token_rewrap
+      DATA_FILE: /data/profiles.json
+    secrets: [vault_token_rewrap]
+    volumes:
+      - profile-data:/data
+    networks: [kms]                                  # chỉ cần Vault; không nhận request nào
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
 
   # Gateway (PEP) — tuần 4. Image distroless: không shell, chạy uid 65532 (không phải root).
   # Không có healthcheck vì image không có công cụ nào để gọi; smoke test kiểm từ host qua TLS.
@@ -400,12 +436,13 @@ networks:
     name: topic09-telemetry                      # Vector ↔ OpenSearch (TB5); tuần 9 thêm digester (ghi digest)
     internal: true
   kms:
-    name: topic09-kms                            # TB4: vault ↔ vault-init, digester (tuần 10: profile-api)
+    name: topic09-kms                            # TB4: vault ↔ vault-init, digester, profile-api (tuần 10; + profile-rewrap khi bảo trì)
     internal: true
 
 volumes:
   keycloak-data:
   opensearch-data:
+  profile-data:                                  # hồ sơ profile-api, CHỈ ciphertext (Secure Storage, tuần 10)
   vault-data:                                    # storage của Vault server mode (đã mã hoá bởi Vault) — tuần 10
   vault-keys:                                    # unseal key (chỉ vault-init gắn) — tuần 10
   vault-audit:                                   # audit log của Vault (vault ghi, vector đọc ro)

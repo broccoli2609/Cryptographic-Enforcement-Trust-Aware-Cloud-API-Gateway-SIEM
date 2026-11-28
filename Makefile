@@ -20,7 +20,7 @@ ps:            ## Trạng thái các container
 logs:          ## Xem log liên tục
 	$(COMPOSE) logs -f --tail=50
 
-smoke:         ## Kiểm nhanh lab sau khi up (32 PASS là đạt — tuần 9)
+smoke:         ## Kiểm nhanh lab sau khi up (34 PASS là đạt — tuần 10)
 	./scripts/smoke-test.sh
 
 test:          ## Unit test của backend, auth-svc, digester

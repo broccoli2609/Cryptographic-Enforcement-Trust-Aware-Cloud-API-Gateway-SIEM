@@ -123,6 +123,12 @@ type authzNote struct {
 	object   string // "allow" | "deny"; rỗng = route không kiểm đối tượng (healthz, whoami)
 	reason   string // mã lý do cố định, ví dụ "owner", "not_owner", "dept_manager"
 	redacted string // property-level: tên trường đã bị ẩn khỏi response, ví dụ "salary_band"
+
+	// Secure Storage (tuần 10, chỉ profile-api). Không đặt = không ghi trường vào log.
+	kmsCalls   int    // số lời gọi Vault Transit trong request
+	kmsUsed    bool   // handler có gọi KMS (để phân biệt 0 lời gọi với "không áp dụng")
+	keyVersion int    // version khoá của ciphertext vừa ghi (PATCH salary_band)
+	storageErr string // mã lỗi cố định khi trả 503 storage_unavailable
 }
 
 type noteKey struct{}
@@ -149,6 +155,29 @@ func record(r *http.Request, decision, reason string) {
 func Redacted(r *http.Request, field string) {
 	if n := noteFrom(r); n != nil {
 		n.redacted = field
+	}
+}
+
+// KMSCalls cộng thêm n lời gọi Vault Transit vào request (trường kms_calls).
+func KMSCalls(r *http.Request, n int) {
+	if note := noteFrom(r); note != nil {
+		note.kmsCalls += n
+		note.kmsUsed = true
+	}
+}
+
+// KMSKeyVersion ghi version khoá của ciphertext vừa ghi xuống đĩa (trường kms_key_version).
+func KMSKeyVersion(r *http.Request, v int) {
+	if n := noteFrom(r); n != nil && v > 0 {
+		n.keyVersion = v
+	}
+}
+
+// StorageError ghi mã lỗi lưu trữ (trường storage_error). code là mã cố định trong enum của
+// telemetry/schema.json — không bao giờ chứa ciphertext, plaintext hay thông báo lỗi của Vault.
+func StorageError(r *http.Request, code string) {
+	if n := noteFrom(r); n != nil {
+		n.storageErr = code
 	}
 }
 
@@ -242,7 +271,7 @@ func logRequests(logger *slog.Logger, next http.Handler) http.Handler {
 		if object == "" {
 			object = "not_applicable"
 		}
-		logger.Info("request",
+		attrs := []any{
 			"event_time", start.UTC().Format(time.RFC3339Nano),
 			"request_id", requestID(r),
 			"method", r.Method,
@@ -251,8 +280,19 @@ func logRequests(logger *slog.Logger, next http.Handler) http.Handler {
 			"backend_object_authz", object,
 			"backend_authz_reason", note.reason,
 			"backend_redacted_fields", note.redacted,
-			"duration_ms", float64(time.Since(start).Microseconds())/1000,
-		)
+			"duration_ms", float64(time.Since(start).Microseconds()) / 1000,
+		}
+		// Tuần 10 (Secure Storage): chỉ có khi handler đã đặt — orders-api không đổi dòng log.
+		if note.kmsUsed {
+			attrs = append(attrs, "kms_calls", note.kmsCalls)
+		}
+		if note.keyVersion > 0 {
+			attrs = append(attrs, "kms_key_version", note.keyVersion)
+		}
+		if note.storageErr != "" {
+			attrs = append(attrs, "storage_error", note.storageErr)
+		}
+		logger.Info("request", attrs...)
 	})
 }
 

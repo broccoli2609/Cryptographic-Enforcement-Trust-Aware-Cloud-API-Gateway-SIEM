@@ -2,9 +2,11 @@ package profiles
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -29,18 +31,24 @@ const seed = `[
 ]`
 
 type env struct {
-	h    http.Handler
-	logs *bytes.Buffer
+	h     http.Handler
+	logs  *bytes.Buffer
+	vault *fakeVault // Vault Transit giả (storage_test.go)
+	path  string     // file dữ liệu trong thư mục tạm của test
 }
 
+// newEnv dựng profile-api trên kho đã mã hoá (tuần 10): seed từ fixture qua Vault giả vào file tạm.
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	s, err := NewStore([]byte(seed))
-	if err != nil {
-		t.Fatal(err)
+	fv := &fakeVault{version: 1}
+	path := filepath.Join(t.TempDir(), "profiles.json")
+	s, how, err := Open(context.Background(), path, []byte(seed), "pii-enc", fv)
+	if err != nil || how != "seeded" {
+		t.Fatalf("Open = %q, %v", how, err)
 	}
 	var logs bytes.Buffer
-	return &env{logs: &logs, h: service.NewHandler("profile-api", "/profile", service.NewLogger(&logs, "profile-api"), s.Register)}
+	return &env{logs: &logs, vault: fv, path: path,
+		h: service.NewHandler("profile-api", "/profile", service.NewLogger(&logs, "profile-api"), s.Register)}
 }
 
 func (e *env) do(t *testing.T, u who, method, path, body string) (*httptest.ResponseRecorder, map[string]any) {
@@ -198,7 +206,7 @@ func TestUpdateValidatesValues(t *testing.T) {
 	}
 }
 
-func TestNewStoreRejectsBadFixture(t *testing.T) {
+func TestParseSeedRejectsBadFixture(t *testing.T) {
 	for name, s := range map[string]string{
 		"band lạ":     `[{"user_id":"a","display_name":"A","dept":"sales","title":"T","salary_band":"X"}]`,
 		"trùng":       `[{"user_id":"a","display_name":"A","dept":"sales","title":"T","salary_band":"B1"},{"user_id":"a","display_name":"A","dept":"sales","title":"T","salary_band":"B1"}]`,
@@ -206,7 +214,7 @@ func TestNewStoreRejectsBadFixture(t *testing.T) {
 		"thiếu id":    `[{"display_name":"A","dept":"sales","title":"T","salary_band":"B1"}]`,
 		"trường thừa": `[{"user_id":"a","display_name":"A","dept":"sales","title":"T","salary_band":"B1","ssn":"1"}]`,
 	} {
-		if _, err := NewStore([]byte(s)); err == nil {
+		if _, err := ParseSeed([]byte(s)); err == nil {
 			t.Errorf("%s: phải báo lỗi", name)
 		}
 	}

@@ -166,6 +166,9 @@ call 8443 "$TOK_CAROL" PATCH "/profile/$SUB_CAROL" "${JSON[@]}" '{"salary_band":
 expect "C6 carol PATCH salary_band của CHÍNH MÌNH (tách nhiệm vụ)" backend 403 deny/self_salary_change
 call 8443 "$TOK_CAROL" PATCH "/profile/$SUB_ALICE" "${JSON[@]}" '{"salary_band":"B3"}'
 expect "C7 carol PATCH salary_band của alice" backend 200 allow/hr_update 'b["salary_band"] == "B3"'
+# Tuần 10: profile-api lưu bền (volume profile-data) — trả lại giá trị fixture để lần chạy sau giống hệt.
+call 8443 "$TOK_CAROL" PATCH "/profile/$SUB_ALICE" "${JSON[@]}" '{"salary_band":"B2"}'
+expect "C8 carol trả salary_band của alice về B2 (dữ liệu bền từ tuần 10)" backend 200 allow/hr_update 'b["salary_band"] == "B2"'
 
 echo
 echo "## D. BFLA (OWASP API5) — gateway chặn theo route + method, request không tới backend"
