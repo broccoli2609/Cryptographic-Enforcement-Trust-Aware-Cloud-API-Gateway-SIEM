@@ -1,0 +1,74 @@
+# Generator S0–S11 — run 20261128T061312Z-24c4b9 — 2026-11-28T06:13:12+00:00
+#   nhãn → dataset/labels-20261128T061312Z-24c4b9.jsonl
+== S0 bình thường
+== S1 token sai issuer / audience
+== S2 alg cấm, chữ ký giả
+== S3 bearer replay (token bị trộm, gửi lại từ máy khác)
+== S4 DPoP sai / replay
+== S6 leo quyền: dò quyền + gán role qua Admin API
+    [PASS] S6: gán rồi gỡ role manager qua Admin API (trạng thái realm như cũ)
+== S7 BOLA / BFLA / mass assignment
+== S8 gateway bypass: gọi thẳng backend trong mạng topic09-backend
+== S9 dùng KMS bất thường (token app làm việc ngoài quyền, root dùng khoá dữ liệu)
+    [PASS] S9: 5 thao tác vượt quyền của token app đều bị Vault từ chối (5/5)
+    [PASS] S9: root dùng khoá pii-enc (bất thường — để SIEM thấy kms_client=root)
+== S10 sửa/xoá log trên bản sao index — H9 phải phát hiện
+    [PASS] S10: bản sao bị sửa 1 sự kiện (giả 'allow') + xoá 1 sự kiện → H9 phát hiện cả hai
+== S11 tải cao: 200 request chữ ký sai (P1) + 100 proof sai (P2), 10 luồng song song
+    [PASS] S11: 300/300 request xấu bị 401 trong 2.01 s, gateway vẫn phục vụ request đúng
+== S1 (tiếp) chờ 322 s cho token đầu lượt hết hạn thật…
+
+== Tổng kết run 20261128T061312Z-24c4b9
+  ID    request   lệch
+  S0         16        0
+  S1          8        0
+  S2          8        0
+  S3          5        0
+  S4         10        0
+  S6          6        0
+  S7          9        0
+  S8          3        0
+  S9          0        0
+  S10         0        0
+  S11       301        0
+  tổng: 366 request có nhãn, 0 lệch kỳ vọng, 0 kiểm phụ FAIL — nhãn: dataset/labels-20261128T061312Z-24c4b9.jsonl
+
+== Chờ Vector đẩy hết sự kiện rồi xuất SIEM trong cửa sổ 2026-11-28T06:13:12.627Z … 2026-11-28T06:19:31.018Z
+Nối nhãn run 20261128T061312Z-24c4b9: 366 request có nhãn, 14 cửa sổ; 613 sự kiện SIEM trong lượt
+  ID     request     có rid  thấy ở SIEM   nguồn sự kiện của request
+  S0          16         16           16   auth-svc,envoy,orders-api,profile-api
+  S1           8          8            8   envoy
+  S2           8          8            8   envoy
+  S3           5          5            5   auth-svc,envoy,orders-api
+  S4          10         10           10   auth-svc,envoy,orders-api
+  S6           6          6            6   auth-svc,envoy,profile-api
+  S7           9          9            9   auth-svc,envoy,orders-api,profile-api
+  S8           3          3            3   orders-api,profile-api
+  S11        301        301          301   auth-svc,envoy,orders-api
+  sự kiện theo (kịch bản, cách gắn):
+    S0    opa_decision_id      12
+    S0    request_id           44
+    S1    request_id            8
+    S11   opa_decision_id       1
+    S11   request_id          403
+    S2    request_id            8
+    S3    opa_decision_id       3
+    S3    request_id           12
+    S4    opa_decision_id       1
+    S4    request_id           21
+    S6    opa_decision_id       6
+    S6    request_id           13
+    S6    window                4
+    S7    opa_decision_id       7
+    S7    request_id           23
+    S8    request_id            3
+    S9    window                6
+    -     none                 38
+  đã ghi 613 sự kiện có nhãn → dataset/labeled-20261128T061312Z-24c4b9.ndjson
+Kết quả nối nhãn: ĐỦ — mọi request có request_id đều thấy trong SIEM
+
+== Scanner trên dataset/ (SR-10: nhãn và sự kiện có nhãn không được có token, khoá, định danh thô)
+  labels-20261128T061312Z-24c4b9.jsonl: Kết quả quét: SẠCH — 0 phát hiện
+  labeled-20261128T061312Z-24c4b9.ndjson: Kết quả quét: SẠCH — 0 phát hiện
+
+Kết quả scenario-test: ĐẠT

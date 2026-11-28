@@ -1,0 +1,105 @@
+# Telemetry: log thô ↔ telemetry/schema.json — 2026-11-28T06:35:01+00:00
+
+## 1. Schema
+  Schema urn:topic09:telemetry:event, phiên bản 1.2.0
+    68 trường: 27 core (mục 13.1 đề bài) + 41 mở rộng
+    core / out_of_scope  2: workload_id, tls_peer_fingerprint
+    core / week10        2: attack_label, attack_id
+    core / week11        2: gateway_cycles, crypto_verify_cycles
+    core / week8        20: event_time, request_id, principal_hash, client_id, authn_method, token_type, alg, kid, iss, aud_hash, scope_set, proof_status, policy_id, policy_version, decision, decision_reason, route_template, backend_object_authz, status_code, policy_eval_us
+    core / week9         1: kms_calls
+  Kết quả self: ĐẠT
+  [PASS] schema hợp lệ, đủ 27 trường mục 13.1
+
+## 2. Request mẫu
+  # Lượt request mẫu cho telemetry — 2026-11-28T06:35:09+00:00
+  ## P0 :8444 — chỉ Envoy jwt_authn
+    :8444  200  alice GET /orders/whoami                                           594d52c2-3e23-4045-9b5a-a6a5efa407bc
+    :8444  401  không token                                                       f96fc22f-1c34-439d-9d70-49b86200e7ea
+    :8444  404  alice GET đơn của bob (BOLA — P0 không có OPA, backend chặn) 8683d921-694c-485a-9420-3ffa514fba8c
+  ## P1 :8443 — JWT chặt + OPA
+    :8443  200  alice GET /orders/whoami                                           b7622a9b-3f0f-4f6c-bf04-d65b47702a56
+    :8443  200  alice GET /orders (danh sách, server lọc)                       80300d5c-cf0b-4b86-98bd-5db5a5b33360
+    :8443  200  alice GET đơn của mình                                        6f787da4-9978-4566-ab1f-75adca042a8b
+    :8443  404  alice GET đơn của bob (BOLA: gateway cho qua, backend chặn)  b82cb535-1c85-4c06-8a85-bdc84f463892
+    :8443  403  alice DELETE đơn (BFLA: OPA chặn, role_not_allowed)            cfd7a2bf-8007-47ba-8f3d-e4b58c537d53
+    :8443  403  bob POST /orders (ABAC dept)                                       165efdbf-57ef-4a80-9b60-1beb2ae8b675
+    :8443  403  alice GET /orders/export (ABAC tier)                               7219f11a-aee5-41f8-b696-ab42747a4782
+    :8443  200  dave (manager) GET hồ sơ alice — ẩn salary_band             44117c65-3760-4a02-8dd6-704a9060fc35
+    :8443  200  carol (hr) GET hồ sơ alice                                      af53d609-eb01-4bb8-bd3f-93f6a8684325
+    :8443  403  alice PATCH hồ sơ mình (chỉ hr được sửa)               9597d20e-0b32-4b0d-adf1-981dee1c89f6
+    :8443  200  batch-worker GET /orders (client credentials)                      25ecd3d6-db46-4afe-a6de-cc5f804adb56
+    :8443  401  không token                                                       d0a891fc-f187-4017-ad27-2667decdc756
+    :8443  401  token rác                                                         0effd250-d6a2-45f3-9a6f-ad3855a39685
+    :8443  401  token gắn DPoP gửi như Bearer (hạ cấp)                    36a4ecbf-1e85-484e-8992-642a6f55c684
+    :8443  404  alice GET /nope (không có route)                                 bdb76f82-1049-4d51-bfc4-5637817d8c66
+  ## P2 :8445 — P1 + DPoP
+    :8445  200  alice + proof mới                                                58b58d13-1b34-4ed7-af9e-4e965aabeb1b
+    :8445  401  phát lại NGUYÊN proof đó (replay)                            1a0d02f5-2954-4a11-b84f-55174ebf87fd
+    :8445  401  token trộm + proof ký bằng khoá khác                        e72888d8-a086-47fa-a62d-39772a67989e
+    :8445  401  token trộm, không có proof                                     aae2d58b-eee6-4034-833b-90b7db814d6e
+    :8445  404  alice + proof mới, GET đơn của bob (BOLA ở P2)             535e9e51-4479-44f5-8775-f281aebeba05
+  [PASS] đã gửi 23 request
+
+## 3. Log thô của 5 nguồn ↔ schema
+  Đã đọc 100 dòng: 70 sự kiện bảo mật, 30 dòng khác (log vận hành, không vào SIEM)
+  Sự kiện theo nguồn: auth-svc=18, envoy=24, opa=14, orders-api=11, profile-api=3
+  
+  Trường core (mục 13.1 đề bài) — nguồn nào điền:
+     #  trường                 trạng thái    nguồn có giá trị
+     1  event_time             week8         auth-svc, envoy, opa, orders-api, profile-api
+     2  request_id             week8         auth-svc, envoy, orders-api, profile-api
+     3  principal_hash         week8         auth-svc, envoy, opa   (suy từ principal ở Vector)
+     4  client_id              week8         auth-svc, envoy, opa
+     5  workload_id            out_of_scope  —
+     6  authn_method           week8         auth-svc, envoy, opa   (suy từ client_id ở Vector)
+     7  token_type             week8         auth-svc
+     8  alg                    week8         auth-svc
+     9  kid                    week8         auth-svc
+    10  iss                    week8         auth-svc
+    11  aud_hash               week8         auth-svc   (suy từ aud ở Vector)
+    12  scope_set              week8         auth-svc
+    13  proof_status           week8         auth-svc
+    14  policy_id              week8         auth-svc, opa
+    15  policy_version         week8         auth-svc, opa
+    16  decision               week8         auth-svc, opa
+    17  decision_reason        week8         auth-svc, opa
+    18  route_template         week8         auth-svc, opa, orders-api, profile-api
+    19  backend_object_authz   week8         orders-api, profile-api
+    20  status_code            week8         envoy, orders-api, profile-api
+    21  gateway_cycles         week11        —
+    22  crypto_verify_cycles   week11        —
+    23  policy_eval_us         week8         auth-svc, opa
+    24  kms_calls              week9         profile-api
+    25  tls_peer_fingerprint   out_of_scope  —
+    26  attack_label           week10        —
+    27  attack_id              week10        —
+  
+  Trường mở rộng đã thấy: backend_authz_reason[orders-api,profile-api], backend_redacted_fields[profile-api], cnf_jkt[auth-svc], duration_ms[auth-svc,envoy,orders-api,profile-api], listener_port[envoy], method[auth-svc,envoy,opa,orders-api,profile-api], opa_decision_id[auth-svc,opa], policy_route[auth-svc,opa], profile[auth-svc], proof_jkt[auth-svc], response_code_details[envoy], response_flags[envoy], route_group[auth-svc,envoy], subject_dept[opa], subject_roles[opa], subject_tier[opa], tls_cipher[envoy], tls_version[envoy], upstream_cluster[envoy]
+  
+  Quét bí mật trên 100 dòng thô: 0 dòng có dấu hiệu token/khoá/mã uỷ quyền; chuỗi 'eyJ' xuất hiện 0 lần
+  Kết quả source: ĐẠT
+  [PASS] mọi khoá và giá trị trong log thô khớp schema; không có token/khoá trong log
+
+## 4. Nối sự kiện giữa các nguồn (chỉ in request_id — UUID do Envoy sinh)
+  [PASS] mỗi request có đúng 1 dòng access log của Envoy (23/23)
+  [PASS] opa_decision_id của auth-svc khớp decision log của OPA (13/13)
+  [PASS] P0: không có sự kiện auth-svc, Envoy vẫn ghi principal của token đã kiểm
+  [PASS] không token: Envoy không ghi principal
+
+  Ba ca tiêu biểu (nguồn → trường chính):
+  • alice GET đơn của bob (BOLA: gateway cho qua, backend chặn)  [:8443 → 404]  request_id=b82cb535-1c85-4c06-8a85-bdc84f463892
+      envoy     status_code=404 route_group=/orders details=via_upstream tls=TLSv1.3
+      auth-svc  decision=allow decision_reason=ok route_template=/orders/{id} token_type=bearer proof_status=not_applicable policy=topic09.authz@1.1.0 policy_eval_us=5394
+      orders-api status_code=404 route_template=/orders/{id} backend_object_authz=deny backend_authz_reason=not_owner redacted=-
+  • alice DELETE đơn (BFLA: OPA chặn, role_not_allowed)  [:8443 → 403]  request_id=cfd7a2bf-8007-47ba-8f3d-e4b58c537d53
+      envoy     status_code=403 route_group=/orders details=ext_authz_denied tls=TLSv1.3
+      auth-svc  decision=deny decision_reason=role_not_allowed route_template=/orders/{id} token_type=bearer proof_status=not_applicable policy=topic09.authz@1.1.0 policy_eval_us=5066
+      backend   (không có dòng nào — request không tới backend)
+  • phát lại NGUYÊN proof đó (replay)  [:8445 → 401]  request_id=1a0d02f5-2954-4a11-b84f-55174ebf87fd
+      envoy     status_code=401 route_group=/orders details=ext_authz_denied tls=TLSv1.3
+      auth-svc  decision=deny decision_reason=dpop_replay route_template= token_type=DPoP proof_status=replay policy=@ policy_eval_us=None
+      backend   (không có dòng nào — request không tới backend)
+  [PASS] nối được sự kiện giữa các nguồn (4 phép kiểm, 0 lỗi)
+
+Kết quả: 4/4 PASS

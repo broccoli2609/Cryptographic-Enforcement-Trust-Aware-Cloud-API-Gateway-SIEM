@@ -1,0 +1,53 @@
+# Unit test Go — 2026-11-28T06:32:51+00:00 — go test -count=1 -v ./... (không dùng cache)
+# go version go1.27.1 linux/amd64
+workloads                PASS  110  FAIL 0  SKIP 0   gofmt: 0 file lệch   go vet: sạch
+    ok  	topic09-lab/workloads/fixtures	0.006s
+    ok  	topic09-lab/workloads/internal/orders	0.016s
+    ok  	topic09-lab/workloads/internal/profiles	0.257s
+    ok  	topic09-lab/workloads/internal/service	0.007s
+    ok  	topic09-lab/workloads/internal/transit	1.048s
+gateway/auth-svc         PASS  217  FAIL 0  SKIP 0   gofmt: 0 file lệch   go vet: sạch
+    ok  	topic09-lab/gateway/auth-svc/internal/authz	0.018s
+    ok  	topic09-lab/gateway/auth-svc/internal/dpop	0.277s
+    ok  	topic09-lab/gateway/auth-svc/internal/jwtverify	0.328s
+    ok  	topic09-lab/gateway/auth-svc/internal/policy	2.045s
+telemetry/digester       PASS   63  FAIL 0  SKIP 0   gofmt: 0 file lệch   go vet: sạch
+    ok  	topic09-lab/telemetry/digester/internal/chain	0.060s
+    ok  	topic09-lab/telemetry/digester/internal/digest	0.074s
+    ok  	topic09-lab/telemetry/digester/internal/store	0.014s
+    ok  	topic09-lab/telemetry/digester/internal/vault	0.349s
+telemetry/verify-chain   PASS   22  FAIL 0  SKIP 0   gofmt: 0 file lệch   go vet: sạch
+    ok  	topic09-lab/telemetry/verify-chain/internal/canon	0.003s
+    ok  	topic09-lab/telemetry/verify-chain/internal/verify	0.014s
+
+# Test mới tuần 10 (tên):
+  workloads  --- PASS: TestEncryptSendsBatchWithContextAndToken
+  workloads  --- PASS: TestDecryptReturnsPlaintextInOrder
+  workloads  --- PASS: TestErrorMapping
+  workloads  --- PASS: TestTimeoutIsUnavailable
+  workloads  --- PASS: TestConnectionRefusedIsUnavailable
+  workloads  --- PASS: TestMissingTokenFile
+  workloads  --- PASS: TestPlaintextInputIsNeverSentToDecrypt
+  workloads  --- PASS: TestContextRequired
+  workloads  --- PASS: TestVersion
+  workloads  --- PASS: TestParseSeedRejectsBadFixture
+  workloads  --- PASS: TestDiskHoldsOnlyCiphertext
+  workloads  --- PASS: TestRestartLoadsFromDisk
+  workloads  --- PASS: TestVaultFailureIsFailClosed
+  workloads  --- PASS: TestWriteFailureKeepsOldData
+  workloads  --- PASS: TestSwappedCiphertextIsRejected
+  workloads  --- PASS: TestOpenRejectsPlaintextOrCorruptFile
+  workloads  --- PASS: TestSeedWithoutVaultWritesNothing
+  workloads  --- PASS: TestRotateThenRewrap
+  workloads  --- PASS: TestRewrapFailureKeepsFile
+  workloads  --- PASS: TestLockDataIsExclusive
+  verify-chain  --- PASS: TestCanonMatchesPythonImplementation
+  verify-chain  --- PASS: TestEventHashKnownAnswer
+  verify-chain  --- PASS: TestNumbersAreVerbatim
+  verify-chain  --- PASS: TestParseRejectsTrailingAndNonObject
+  verify-chain  --- PASS: TestPayloadTextFormat
+  verify-chain  --- PASS: TestCleanChainPasses
+  verify-chain  --- PASS: TestTamperingIsDetected
+  verify-chain  --- PASS: TestDeclaredGapIsAccepted
+  verify-chain  --- PASS: TestStaleLatestDigest
+  verify-chain  --- PASS: TestSelftestDetectsAllSixKinds

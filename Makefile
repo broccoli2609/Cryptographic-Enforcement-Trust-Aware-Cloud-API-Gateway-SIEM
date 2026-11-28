@@ -1,6 +1,6 @@
 COMPOSE ?= docker compose
 
-.PHONY: up down ps logs smoke test env-check perf-check certs batch-key realm pkce pkce-negative cc tls gateway-test failclosed evidence policy-test authz-test dpop-client dpop-login dpop-test object-authz-test schema-test vector-validate siem-mapping siem-test siem-scan siem-search vault-secrets siem-key kms-test chain-test verify-chain digest-now admin-event-test hunt hunt-test siem-dashboard
+.PHONY: up down ps logs smoke test env-check perf-check certs batch-key realm pkce pkce-negative cc tls gateway-test failclosed evidence policy-test authz-test dpop-client dpop-login dpop-test object-authz-test schema-test vector-validate siem-mapping siem-test siem-scan siem-search vault-secrets siem-key kms-test chain-test verify-chain storage-test scenarios scenarios-quick digest-now admin-event-test hunt hunt-test siem-dashboard
 
 OPA_IMAGE ?= openpolicyagent/opa:1.21.4-static
 VECTOR_IMAGE ?= timberio/vector:0.60.0-alpine
@@ -132,6 +132,17 @@ chain-test:    ## Hash chain + digest ký bằng Vault đầu-cuối, kiểm đ�
 verify-chain:  ## Tuần 10: người kiểm xác minh chuỗi + digest của epoch hiện tại bằng verify-chain (Go) — check + selftest
 	./scripts/verify-chain.sh
 
+# --- Tuần 10: Secure Storage, generator S0–S11 ---
+
+storage-test:  ## ST1–ST4 + FI-4 của profile-api: ciphertext trên đĩa, tráo ciphertext, Vault sealed/treo, token/policy sai, rotate + rewrap, không secret trong env
+	./scripts/storage-test.sh
+
+scenarios:     ## Generator S0–S11 (~7 phút, gồm token hết hạn thật) → dataset/labels-<run>.jsonl + labeled-<run>.ndjson
+	./scripts/scenario-test.sh
+
+scenarios-quick: ## Như trên nhưng bỏ ca token hết hạn thật (~2 phút)
+	./scripts/scenario-test.sh --quick
+
 digest-now:    ## Bắt digester ký digest ngay (không chờ 5 phút)
 	$(COMPOSE) kill -s USR1 digester
 
@@ -151,7 +162,7 @@ siem-search:   ## In 20 sự kiện mới nhất trong SIEM (OpenSearch không c
 	@$(COMPOSE) exec -T opensearch curl -s -H 'Content-Type: application/json' 'http://127.0.0.1:9200/topic09-events/_search?size=20' \
 	  -d '{"sort":[{"event_time":"desc"}]}' | python3 -c 'import json,sys; [print(json.dumps(h["_source"], ensure_ascii=False, sort_keys=True)) for h in json.load(sys.stdin)["hits"]["hits"]]'
 
-evidence:      ## Chạy lại mọi kiểm tra tuần 3–8 và lưu vào docs/evidence, docs/traces
+evidence:      ## Chạy lại mọi kiểm tra tuần 3–10 và lưu vào docs/evidence, docs/traces
 	./scripts/check-realm.sh > docs/evidence/realm-topic09-$$(date +%F).txt
 	./scripts/token-claims.sh > docs/evidence/token-claims-$$(date +%F).txt
 	./scripts/pkce-login.sh alice > docs/traces/pkce-auth-code-$$(date +%F).txt
@@ -171,6 +182,8 @@ evidence:      ## Chạy lại mọi kiểm tra tuần 3–8 và lưu vào docs/
 	./scripts/kms-test.sh > docs/evidence/kms-vault-$$(date +%F).txt
 	./scripts/chain-test.sh > docs/evidence/hash-chain-digest-$$(date +%F).txt
 	./scripts/verify-chain.sh > docs/evidence/verify-chain-$$(date +%F).txt
+	./scripts/storage-test.sh > docs/evidence/secure-storage-$$(date +%F).txt
+	./scripts/scenario-test.sh --quick > docs/evidence/scenarios-$$(date +%F).txt
 	./scripts/admin-event-test.sh > docs/evidence/admin-events-$$(date +%F).txt
 	./scripts/hunt-test.sh > docs/evidence/hunts-$$(date +%F).txt
 	./scripts/siem-dashboard.sh

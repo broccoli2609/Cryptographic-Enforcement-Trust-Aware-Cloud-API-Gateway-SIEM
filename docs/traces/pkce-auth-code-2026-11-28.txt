@@ -1,0 +1,59 @@
+# Authorization Code + PKCE — user alice — 2026-11-28T06:33:19+00:00
+# Issuer: http://localhost:8080/realms/topic09   Client: web-app (public)
+
+## Bước 1–2: client sinh PKCE, state, nonce
+code_verifier  = <code_verifier: 43 ký tự, sha256=bb9a8db56951…>   ← bí mật, chỉ client giữ
+code_challenge = u5qNtWlRotzYxZ9qpFcaG2mK7S3gzWF9uzhi9BCLVLU   ← BASE64URL(SHA-256(code_verifier)), gửi công khai
+state = oGjQE2feHWLv6jYDDW5UYg   nonce = 7CbM1bpIa4Hu0ArCfTiyXg
+
+## Bước 3: GET http://localhost:8080/realms/topic09/protocol/openid-connect/auth
+   ?response_type=code&client_id=web-app&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fcallback&scope=openid
+   &state=oGjQE2feHWLv6jYDDW5UYg&nonce=7CbM1bpIa4Hu0ArCfTiyXg&code_challenge=u5qNtWlRotzYxZ9qpFcaG2mK7S3gzWF9uzhi9BCLVLU&code_challenge_method=S256
+< 200 — trang đăng nhập; form action = http://localhost:8080/realms/topic09/login-actions/authenticate?session_code=…
+
+## Bước 4: POST form đăng nhập (username=alice, password=<che>)
+< 302 Found
+< Location: http://localhost:3000/callback?state=oGjQE2feHWLv6jYDDW5UYg&iss=http://localhost:8080/realms/topic09&code=<code: 98 ký tự, sha256=8ffe37d6763a…>
+
+## Bước 5: client kiểm response
+state khớp giá trị đã gửi: OK
+iss = http://localhost:8080/realms/topic09: OK
+
+## Bước 6: POST http://localhost:8080/realms/topic09/protocol/openid-connect/token
+> grant_type=authorization_code, client_id=web-app, redirect_uri=http://localhost:3000/callback,
+> code=<code: 98 ký tự, sha256=8ffe37d6763a…>, code_verifier=<code_verifier: 43 ký tự, sha256=bb9a8db56951…>
+< 200 OK  token_type=Bearer  expires_in=300  scope=openid email profile
+
+## Bước 7: token nhận được (giải mã để xem, chưa kiểm chữ ký — việc của gateway)
+access_token  = <access_token: 1177 ký tự, sha256=2b6d67ad9394…>
+    header : {"alg": "RS256", "typ": "JWT", "kid": "Plx0cWlevKnBlzy5dCcf7M0PMzmzLi2Bfmfrtlx-3FA"}
+    payload: {
+      "exp": 1795847900,
+      "iat": 1795847600,
+      "auth_time": 1795847599,
+      "jti": "onrtac:68644e57-85cb-731d-b906-28d76d77f22e",
+      "iss": "http://localhost:8080/realms/topic09",
+      "aud": "topic09-api",
+      "sub": "a6dd1608-1da4-43c5-bdcb-e80f368478f6",
+      "typ": "Bearer",
+      "azp": "web-app",
+      "sid": "4HYlTCnSBUX41MYsBecbHAK6",
+      "acr": "1",
+      "realm_access": {
+        "roles": [
+          "employee"
+        ]
+      },
+      "scope": "openid email profile",
+      "email_verified": true,
+      "tier": "standard",
+      "name": "Alice Nguyen",
+      "preferred_username": "alice",
+      "dept": "sales",
+      "given_name": "Alice",
+      "family_name": "Nguyen",
+      "email": "alice@example.com"
+    }
+id_token      = <id_token: 1111 ký tự, sha256=166df337b29a…>
+    typ=ID aud=web-app nonce khớp: OK
+refresh_token = <refresh_token: 761 ký tự, sha256=313a5c73840a…>

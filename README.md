@@ -16,19 +16,22 @@ Telemetry và SIEM: [`telemetry/README.md`](telemetry/README.md).
 | `orders-api`, `profile-api` (Go) | kiểm quyền mức đối tượng (`owner_id`, manager cùng phòng) và mức thuộc tính (`salary_band` chỉ HR, chặn mass assignment); ghi `backend_object_authz` vào log; không mở port ra host |
 | Vector 0.60.0 | đọc log của 6 container (5 nguồn), đổi về `telemetry/schema.json` (27 trường mục 13.1 đề bài), băm HMAC định danh, chỉ giữ trường trong schema, che giá trị dạng token; không mở port |
 | OpenSearch 3.8.0 (SIEM) | index `topic09-events`, mapping `dynamic: strict` sinh từ schema; không mở port, mạng riêng chỉ chung với Vector |
-| Vault 2.1.2 (dev, Transit) + digester (Go) | tuần 9: khoá `siem-digest` (ed25519) ký digest của hash chain SIEM, khoá `pii-enc` (aes256-gcm96, dùng từ tuần 10); mạng `topic09-kms` internal, không port — `kms/README.md` |
-| Hash chain + 6 hunt | tuần 9: `telemetry/README.md` mục 8, `detections/README.md` |
+| Vault 2.1.2 (server mode, Transit) + digester (Go) | tuần 9: khoá `siem-digest` (ed25519) ký digest của hash chain SIEM; tuần 10: server mode (khoá sống qua restart), khoá `pii-enc` (aes256-gcm96, derived) mã hoá hồ sơ; mạng `topic09-kms` internal, không port — `kms/README.md` |
+| Secure Storage (profile-api) | tuần 10: `salary_band` + `display_name` chỉ lưu dạng ciphertext Transit trong volume `profile-data`; Vault lỗi → 503; rotate + rewrap — `make storage-test` |
+| Hash chain + 6 hunt + `verify-chain` | tuần 9: `telemetry/README.md` mục 8, `detections/README.md`; tuần 10: `telemetry/verify-chain` (Go) — `make verify-chain` |
+| Generator S0–S11 | tuần 10: `tests/scenarios/generate.sh` → nhãn `dataset/labels-<run>.jsonl` (không ghi vào SIEM) — `make scenarios` |
 
 ## Chạy lần đầu
 
 ```bash
 ./scripts/check-env.sh          # Docker, Go, perf đã đủ chưa
-cp .env.example .env            # rồi đặt KC_ADMIN_PASSWORD, LAB_USER_PASSWORD (ngẫu nhiên), SIEM_HMAC_KEY (openssl rand -hex 32)
+cp .env.example .env            # rồi đặt KC_ADMIN_PASSWORD, LAB_USER_PASSWORD (ngẫu nhiên) — chỉ 2 mật khẩu này
 ./scripts/gen-certs.sh          # CA nội bộ + cert TLS cho Envoy → secrets/tls/ (không commit)
-./scripts/gen-vault-secrets.sh  # 3 token Vault ngẫu nhiên → secrets/vault/ (không commit; Docker secrets)
-docker compose up -d --build
+./scripts/gen-vault-secrets.sh  # 4 token Vault ngẫu nhiên → secrets/vault/ (không commit; Docker secrets)
+./scripts/gen-siem-key.sh       # khoá HMAC giả danh của Vector → secrets/siem/hmac.key (Docker secret)
+docker compose up -d --build    # lần đầu: vault-init init + unseal Vault, unseal key vào volume vault-keys
 ./scripts/batch-worker-key.sh   # khoá batch-worker → secrets/batch-worker/, đăng ký cert vào Keycloak
-./scripts/smoke-test.sh         # 32 mục PASS là đạt (tuần 9)
+./scripts/smoke-test.sh         # 34 mục PASS là đạt (tuần 10)
 ```
 
 Gọi API qua gateway (token của alice qua Auth Code + PKCE):

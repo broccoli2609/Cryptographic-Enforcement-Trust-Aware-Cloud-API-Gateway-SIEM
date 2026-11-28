@@ -1,0 +1,60 @@
+== A. Hạ tầng profile-api
+  [PASS] profile-api chỉ ở mạng: topic09-backend topic09-kms (cả hai internal)
+  [PASS] profile-api không publish cổng
+  [PASS] mount: /data (volume, ghi) + token Docker secret (chỉ đọc) — bind:/run/secrets/vault_token_profile=false volume:/data=true
+  [PASS] rootfs chỉ đọc, chạy user nonroot (65532)
+  [PASS] volume: /data 700, profiles.json 600, chủ 65532; chỉ có profiles.json + .lock (không file tạm)
+== ST1. Không có dữ liệu nhạy cảm dạng rõ
+  [PASS] volume: 4 hồ sơ (topic09-profiles/v1), mọi salary_band + display_name là ciphertext vault:vN: (key_version 4)
+  [PASS] volume: không có salary_band B1–B5 hay họ tên nào dạng rõ
+  [PASS] PATCH B2→B4→B2: cùng giá trị B2 nhưng ciphertext trên đĩa khác lần trước (nonce mới), vẫn dạng vault:vN:
+  [PASS] hr đọc lại salary_band = B2 (giải mã đúng)
+  [PASS] manager cùng phòng: 200, KHÔNG có salary_band — kể cả dạng ciphertext
+  [PASS] log profile-api (445 dòng): không ciphertext, không họ tên, không salary_band
+  [PASS] log request có kms_calls (số lời gọi Transit) — không có giá trị dữ liệu
+  [PASS] audit Vault (2208 dòng): plaintext/ciphertext/context chỉ ở dạng hmac-sha256, không giá trị thô
+    (audit có 238 dòng transit/decrypt/pii-enc)
+== ST1b. Tráo ciphertext lương giữa 2 bản ghi trên đĩa (A4 ghi được volume)
+  [PASS] hr đọc 2 hồ sơ bị tráo lương → 503 storage_unavailable cả hai, không trả lương của người kia
+  [PASS] log: storage_error=integrity_failed (Vault từ chối vì context dẫn xuất khác)
+  [PASS] trường KHÔNG bị tráo vẫn đọc được (employee /profile/me = 200)
+  [PASS] khôi phục file gốc → đọc lại bình thường
+== P. Bền vững qua khởi động lại (lý do chọn Vault server mode)
+  [PASS] profile-api khởi động lại → nạp từ file (store=loaded), không seed lại
+    (chờ vault healthy lại: 2 s)
+  [PASS] Vault khởi động lại ở trạng thái sealed → vault-init unseal bằng key trong volume vault-keys
+  [PASS] Vault sealed → 503; sau unseal → 200 B2: khoá pii-enc sống qua restart (dev mode sẽ mất)
+== FI-4. Vault treo → profile-api fail-closed
+  [PASS] GET (hr) khi Vault treo → 503 {"error":"storage_unavailable"} sau 2027 ms (timeout 2 s)
+  [PASS] PATCH khi Vault treo → 503, file dữ liệu KHÔNG đổi (sha256 017d192363e3c51f…)
+  [PASS] request bị chặn quyền (manager phòng khác) vẫn 404 — không chạm Vault
+  [PASS] log: storage_error=vault_unavailable
+  [PASS] Vault chạy lại → 200
+== ST3. Token sai / thiếu quyền → Vault từ chối → 503
+    (root thu hồi token profile-api)
+  [PASS] token đã thu hồi → 503, storage_error=vault_denied, body không có dữ liệu
+    (chờ vault healthy lại: 6 s)
+  [PASS] vault-init cấp lại token (cùng ID trong Docker secret): token hợp lệ lại, GET → 200
+    (root hạ policy profile-api: bỏ quyền decrypt)
+  [PASS] policy thiếu quyền decrypt (token VẪN hợp lệ) → 503 vault_denied
+  [PASS] vault-init ghi lại policy từ kms/policies/profile-api.hcl → 200
+== ST2. Xoay khoá pii-enc + rewrap
+  [PASS] rotate (root): pii-enc v4 → v5
+  [PASS] bản ghi cũ (ciphertext v4) vẫn giải mã được sau rotate
+  [PASS] PATCH sau rotate ghi ciphertext v5 (log kms_key_version=5)
+  [PASS] rewrap bị từ chối khi profile-api đang chạy (khoá /data/.lock) — không ghi đè lẫn nhau
+  [PASS] profile-rewrap (token chỉ rewrap): 8 trường, version nhỏ nhất v4 → v5, lớn nhất v5
+  [PASS] trên đĩa: mọi bản ghi key_version = 5
+  [PASS] sau rewrap: giá trị giữ nguyên (B2, B4, B3), giải mã bằng v5
+  [PASS] profile-rewrap chạy một lần rồi bị xoá (--rm), không chạy cùng 'docker compose up'
+== ST4. Không secret trong biến môi trường / tham số dòng lệnh
+  [PASS] 12 container: không giá trị nào trong 8 secret (4 token Vault, khoá HMAC, unseal key, 2 mật khẩu .env) nằm trong env/tham số — trừ ngoại lệ RS4 của keycloak (KC_BOOTSTRAP_ADMIN_PASSWORD, LAB_USER_PASSWORD)
+  [PASS] .env chỉ còn mật khẩu bootstrap Keycloak + LAB_USER_PASSWORD (không SIEM_HMAC_KEY, không token)
+  [PASS] secrets/ không bị git theo dõi
+== SIEM: dấu vết của các lỗi lưu trữ (FI-4/ST3/ST1b) — chỉ mã lỗi, không dữ liệu
+  [PASS] SIEM có backend_request với storage_error: integrity_failed vault_denied vault_unavailable
+  [PASS] SIEM có 1 sự kiện Vault audit: token-profile-api bị từ chối vì thiếu quyền (ST3 nhìn thấy được, biết là token nào)
+  [PASS] siem-scan: Kết quả quét: SẠCH — 0 phát hiện
+  [PASS] SIEM (230 sự kiện trong lượt test): không ciphertext vault:vN:, không họ tên
+
+Kết quả: 0 FAIL

@@ -1,0 +1,42 @@
+== A. Hạ tầng digester
+  [PASS] digester: healthy
+  [PASS] digester không publish cổng nào
+  [PASS] digester chỉ ở mạng: topic09-kms topic09-telemetry
+  [PASS] mount: file chuỗi + public key chỉ đọc, chỉ /state ghi được (/chain=false /kms-public=false /run/secrets/vault_token_digester=false /state=true)
+  [PASS] token digester không nằm trong biến môi trường (đọc từ /run/secrets)
+  [PASS] vector: ghi file chuỗi, đọc audit Vault chỉ đọc
+== B. Sinh lưu lượng và ký digest
+  [PASS] gateway-test P1 chạy xong (19 PASS) — có sự kiện của mọi nguồn
+  [PASS] SIGUSR1 → digester ký digest mới
+  [PASS] epoch hiện tại của chuỗi: 20261128T055922Z-cb44edb3
+  (2882 sự kiện epoch này, 131 digest, file chuỗi tới seq 2880)
+== C. Kiểm độc lập (telemetry/chain_check.py)
+  [PASS] chain_check ĐẠT: event_hash, seq liền mạch, file chuỗi ↔ SIEM, chữ ký (khoá ghim), mắt xích, head
+      epoch 20261128T055922Z-cb44edb3: 2882 sự kiện, seq 1..2882, 0 hash sai
+      file chuỗi epoch 20261128T055922Z-cb44edb3: 2880 bản ghi đối chiếu
+      131 digest, mới nhất #131 lúc 2026-11-28T06:38:22.37542676Z phủ 2428..2880
+    Kết quả chain_check: ĐẠT
+  [PASS] verify-chain (Go) ĐẠT trên cùng dữ liệu
+  [PASS] verify-chain (Go) và chain_check (Python) cho báo cáo giống hệt nhau (3 dòng)
+  [PASS] nguồn có mặt trong chuỗi: auth-svc digester envoy keycloak opa orders-api profile-api vault vector
+  [PASS] Vault transit/verify xác nhận chữ ký digest mới nhất (valid=true)
+== D. Sổ cục bộ, schema
+  [PASS] sổ /state/digests.jsonl có đúng 131 digest, cùng chữ ký, cùng thứ tự với OpenSearch
+  [PASS] mọi sự kiện của epoch khớp telemetry/schema.json 1.2.0 (Đã đọc 2882 sự kiện. Theo nguồn: auth-svc=508, digester=13, envoy=1032, keycloa)
+  [PASS] trường chuỗi chỉ do Vector đặt (log thô của service không có)
+== E. Sửa/xoá thử trên bản sao — phải bị phát hiện
+  [PASS] sửa một trường của sự kiện (giữ event_hash cũ) → phát hiện: epoch 20261128T055922Z-cb44edb3 seq 1441 (auth-svc/authz_decision): event_hash KHÔNG khớp 
+  [PASS] sửa sự kiện VÀ tính lại event_hash → phát hiện: digest 128: head đã ký ≠ H(1602) tính lại từ sự kiện — chuỗi bị sửa
+  [PASS] xoá một sự kiện → phát hiện: digest 128: thiếu sự kiện seq 1441 (digest không khai là khoảng thiếu) — bị xoá
+  [PASS] xoá một sự kiện (đối chiếu file chuỗi của Vector) → phát hiện: epoch 20261128T055922Z-cb44edb3 seq 1441: có trong file chuỗi của Vector nhưng KHÔNG có tr
+  [PASS] sửa head của digest → phát hiện: digest 131: signed_payload khác các trường của digest — trường bị sửa
+  [PASS] xoá một digest → phát hiện: digest đầu tiên có digest_seq 2 ≠ 1 — mất digest ở đầu
+  [PASS] verify-chain (Go) selftest: cả 6 kiểu sửa/xoá đều bị phát hiện, giống chain_check
+== F. FI-4: Vault ngừng → digester fail-closed
+  [PASS] Vault treo → digest_failed (vault_unavailable)
+  [PASS] không có digest nào được ghi khi Vault treo (sổ vẫn 131)
+  [PASS] Vault chạy lại → ký được digest kế tiếp
+  [PASS] digest sau sự cố nối liền digest trước (seq +1, prev_signature, first_seq = last_seq + 1)
+  [PASS] sự kiện digest_failed đã vào SIEM (7) — H9 thấy được lúc không có digest
+
+Kết quả: 0 FAIL
