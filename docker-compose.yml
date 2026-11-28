@@ -291,9 +291,10 @@ services:
   vector:
     image: timberio/vector:0.60.0-alpine         # ghim phiên bản (quyết định 2026-11-13); alpine để có wget cho healthcheck
     command: ["--config", "/etc/vector/vector.yaml"]
-    environment:
-      # Khoá HMAC để giả danh sub/aud (tài sản #14). VRL đọc lúc chạy bằng get_env_var.
-      SIEM_HMAC_KEY: ${SIEM_HMAC_KEY:?Hay dat SIEM_HMAC_KEY trong file .env (openssl rand -hex 32)}
+    # Khoá HMAC để giả danh sub/aud (tài sản #14) — tuần 10: Docker secret (luật 8, ST4), không còn
+    # biến môi trường SIEM_HMAC_KEY. Vector đọc /run/secrets/siem_hmac_key bằng secret backend
+    # "directory" (vector.yaml). Sinh/chuyển khoá: ./scripts/gen-siem-key.sh
+    secrets: [siem_hmac_key]
     volumes:
       - type: bind
         source: ./telemetry/vector/vector.yaml
@@ -462,3 +463,5 @@ secrets:
     file: ./secrets/vault/profile-api.token
   vault_token_rewrap:                            # tuần 10: chỉ transit/rewrap/pii-enc (lệnh bảo trì profile-api -rewrap)
     file: ./secrets/vault/rewrap.token
+  siem_hmac_key:                                 # tuần 10: khoá HMAC giả danh của Vector (trước đó: SIEM_HMAC_KEY trong .env)
+    file: ./secrets/siem/hmac.key

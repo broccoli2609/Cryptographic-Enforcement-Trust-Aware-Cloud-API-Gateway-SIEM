@@ -7,8 +7,9 @@
   2. khoá / chứng chỉ "-----BEGIN"
   3. mã uỷ quyền      "code="
   4. header           "Bearer <chuỗi dài>" / "DPoP <chuỗi dài>"
-  5. bí mật của lab   giá trị các biến *PASSWORD*, *KEY*, *SECRET*, *TOKEN* trong .env
-                      (gồm khoá HMAC giả danh — lộ khoá này là đoán ngược được principal_hash)
+  5. bí mật của lab   giá trị các biến *PASSWORD*, *KEY*, *SECRET*, *TOKEN* trong .env, và
+                      (tuần 10) nội dung các file Docker secret truyền bằng --secret-file: khoá
+                      HMAC giả danh (lộ khoá này là đoán ngược được principal_hash), token Vault
   6. định danh thô    sub (id), username, email của user trong idp/realm-topic09.json —
                       SIEM chỉ được chứa principal_hash
 
@@ -46,6 +47,18 @@ def env_secrets(path):
     return out
 
 
+def file_secrets(paths):
+    """Nội dung các file Docker secret (secrets/siem/hmac.key, secrets/vault/*.token). Chỉ in TÊN
+    file trong báo cáo, không in giá trị."""
+    out = []
+    for p in paths:
+        with open(p, encoding="utf-8") as f:
+            value = f.read().strip()
+        if len(value) >= 8:
+            out.append(("giá trị Docker secret: " + p.rsplit("/", 1)[-1], re.compile(re.escape(value))))
+    return out
+
+
 def realm_identifiers(path):
     """sub, username, email của user trong realm. Username ngắn (bob, dave) phải đứng riêng
     thành từ, để không khớp nhầm một đoạn trong chuỗi base64url."""
@@ -77,12 +90,14 @@ def main():
     ap = argparse.ArgumentParser(description="Tìm token, khoá, mã uỷ quyền, bí mật và định danh thô")
     ap.add_argument("--env", help="file .env: tìm cả giá trị các biến bí mật")
     ap.add_argument("--realm", help="realm JSON: tìm cả sub/username/email của user")
+    ap.add_argument("--secret-file", action="append", default=[], help="file Docker secret: tìm cả nội dung (lặp được)")
     ap.add_argument("--label", default="stdin", help="tên nguồn dữ liệu để in trong báo cáo")
     a = ap.parse_args()
     patterns = list(FIXED)
     try:
         if a.env:
             patterns += env_secrets(a.env)
+        patterns += file_secrets(a.secret_file)
         if a.realm:
             patterns += realm_identifiers(a.realm)
     except (OSError, ValueError) as e:

@@ -3,7 +3,7 @@
   "$id": "urn:topic09:telemetry:event",
   "title": "Topic 09 — Cloud Gateway Security Telemetry event",
   "description": "Một sự kiện bảo mật SAU KHI qua Vector, tức là thứ nằm trong SIEM (OpenSearch) và trong dataset. 27 trường đầu (x-core = 1..27) là danh sách ở mục 13.1 của đề bài, giữ nguyên tên. Các trường còn lại là phần mở rộng của lab. Schema là allow-list: additionalProperties = false, nên trường không khai báo ở đây không được vào SIEM (SR-10). Mỗi nguồn chỉ điền những trường nó biết; trường không biết là null. Nối các sự kiện của cùng một request bằng request_id (OPA: bằng opa_decision_id).",
-  "x-schema-version": "1.1.0",
+  "x-schema-version": "1.2.0",
   "x-raw-only": {
     "description": "Trường chỉ có trong log thô của service (docker logs), Vector biến đổi hoặc bỏ trước khi vào SIEM.",
     "fields": {
@@ -207,9 +207,9 @@
     },
     "kms_calls": {
       "x-core": 24,
-      "x-sources": ["vault", "digester"],
+      "x-sources": ["vault", "digester", "profile-api"],
       "x-status": "week9",
-      "description": "Số lần gọi KMS (Vault Transit) gắn với sự kiện. vault (audit): 1 với đường dẫn transit/…, 0 với sys/…, auth/…; digester: 1 lần ký mỗi digest. Sự kiện gateway/backend: null (tuần 9 chưa có lời gọi KMS trên đường request; profile-api điền từ tuần 10).",
+      "description": "Số lần gọi KMS (Vault Transit) gắn với sự kiện. vault (audit): 1 với đường dẫn transit/…, 0 với sys/…, auth/…; digester: 1 lần ký mỗi digest; profile-api (tuần 10): số lời gọi Transit (encrypt/decrypt, mỗi lời gọi có thể gồm nhiều trường) trong request. Sự kiện gateway và orders-api: null.",
       "type": ["integer", "null"],
       "minimum": 0
     },
@@ -442,11 +442,18 @@
       "pattern": "^[a-z0-9_,-]{1,128}$"
     },
     "kms_key_version": {
-      "x-sources": ["vault", "digester"],
+      "x-sources": ["vault", "digester", "profile-api"],
       "x-status": "week9",
-      "description": "Version khoá Transit đã dùng (từ phản hồi của Vault / tiền tố vault:vN: của chữ ký). Xoay khoá → số tăng (SR-08, RP5).",
+      "description": "Version khoá Transit đã dùng (từ phản hồi của Vault / tiền tố vault:vN: của chữ ký). Xoay khoá → số tăng (SR-08, RP5). profile-api (tuần 10): version của ciphertext vừa ghi khi PATCH salary_band.",
       "type": ["integer", "null"],
       "minimum": 1
+    },
+    "storage_error": {
+      "x-sources": ["profile-api"],
+      "x-status": "week10",
+      "description": "Mã lỗi Secure Storage khi profile-api trả 503 storage_unavailable (SR-13, RP3, FI-4): vault_unavailable (không kết nối/timeout/5xx/sealed), vault_denied (401/403: token sai/thiếu quyền — ST3), vault_token_missing, vault_bad_response, integrity_failed (Vault từ chối giải mã: ciphertext/context bị sửa hoặc tráo giữa các bản ghi), write_failed (ghi file nguyên tử thất bại). Không bao giờ chứa ciphertext/plaintext.",
+      "type": ["string", "null"],
+      "enum": ["vault_unavailable", "vault_denied", "vault_token_missing", "vault_bad_response", "integrity_failed", "write_failed", null]
     },
     "digest_seq": {
       "x-sources": ["digester"],

@@ -6,14 +6,19 @@
 #   ./scripts/siem-scan.sh --stdin    quét dữ liệu đưa vào stdin (để thử chính scanner)
 #
 # Tìm: "eyJ" (JWT) · "-----BEGIN" (khoá PEM) · "code=" (mã uỷ quyền) · header Bearer/DPoP ·
-#      giá trị các biến bí mật trong .env (mật khẩu, khoá HMAC) · sub/username/email của user
+#      giá trị các biến bí mật trong .env (mật khẩu) · nội dung Docker secret (tuần 10: khoá HMAC
+#      secrets/siem/hmac.key, token Vault secrets/vault/*.token) · sub/username/email của user
 #      trong idp/realm-topic09.json.
 # Chỉ in số dòng + loại + tên trường, không in giá trị tìm thấy.
 # Mã thoát: 0 = sạch · 1 = có phát hiện · 2 = không quét được.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 
-scan() { python3 telemetry/secret_scan.py --env .env --realm idp/realm-topic09.json --label "$1"; }
+SECRET_ARGS=()
+for f in secrets/siem/hmac.key secrets/vault/*.token; do
+  [ -s "$f" ] && SECRET_ARGS+=(--secret-file "$f")
+done
+scan() { python3 telemetry/secret_scan.py --env .env --realm idp/realm-topic09.json "${SECRET_ARGS[@]}" --label "$1"; }
 
 if [ "${1:-}" = "--stdin" ]; then
   scan "stdin"

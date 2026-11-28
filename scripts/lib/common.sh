@@ -26,6 +26,14 @@ env_get() {
   printf '%s' "$v"
 }
 
+# siem_hmac_key — in khoá HMAC giả danh của SIEM (tài sản #14). Tuần 10: Docker secret
+# secrets/siem/hmac.key (trước đó là SIEM_HMAC_KEY trong .env). Chỉ dùng trong test để tính lại
+# HMAC độc lập — không bao giờ in ra màn hình hay ghi vào bằng chứng.
+siem_hmac_key() {
+  [ -s "$ROOT/secrets/siem/hmac.key" ] || die "thiếu secrets/siem/hmac.key — chạy ./scripts/gen-siem-key.sh"
+  cat "$ROOT/secrets/siem/hmac.key"
+}
+
 # b64url — đọc stdin (nhị phân), in base64url không padding (RFC 4648 §5, RFC 7515 §2).
 b64url() { basenc --base64url -w0 | tr -d '='; }
 

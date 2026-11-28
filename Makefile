@@ -1,14 +1,14 @@
 COMPOSE ?= docker compose
 
-.PHONY: up down ps logs smoke test env-check perf-check certs batch-key realm pkce pkce-negative cc tls gateway-test failclosed evidence policy-test authz-test dpop-client dpop-login dpop-test object-authz-test schema-test vector-validate siem-mapping siem-test siem-scan siem-search vault-secrets kms-test chain-test digest-now admin-event-test hunt hunt-test siem-dashboard
+.PHONY: up down ps logs smoke test env-check perf-check certs batch-key realm pkce pkce-negative cc tls gateway-test failclosed evidence policy-test authz-test dpop-client dpop-login dpop-test object-authz-test schema-test vector-validate siem-mapping siem-test siem-scan siem-search vault-secrets siem-key kms-test chain-test digest-now admin-event-test hunt hunt-test siem-dashboard
 
 OPA_IMAGE ?= openpolicyagent/opa:1.21.4-static
 VECTOR_IMAGE ?= timberio/vector:0.60.0-alpine
 # Khoá GIẢ, chỉ dùng cho unit test của đường ống Vector (telemetry/vector/tests.yaml có một
-# known-answer test tính sẵn theo khoá này). Khoá thật là SIEM_HMAC_KEY trong .env.
+# known-answer test tính sẵn theo khoá này). Khoá thật là Docker secret secrets/siem/hmac.key (tuần 10).
 VECTOR_TEST_KEY ?= unit-test-key-not-a-secret-0123456789abcdef
 
-up:            ## Build và chạy lab nền (cần đã chạy `make certs` và `make vault-secrets` một lần)
+up:            ## Build và chạy lab nền (cần đã chạy `make certs`, `make vault-secrets`, `make siem-key` một lần)
 	$(COMPOSE) up -d --build
 
 down:          ## Dừng lab (giữ dữ liệu Keycloak)
@@ -97,8 +97,11 @@ schema-test:   ## Log THÔ của 5 nguồn ↔ telemetry/schema.json (27 trườ
 	./scripts/telemetry-schema-test.sh
 
 vector-validate: ## Kiểm vector.yaml + unit test đường ống + schema/allow-list/mapping khớp nhau (không cần lab chạy)
-	docker run --rm --network none -e SIEM_HMAC_KEY=$(VECTOR_TEST_KEY) -v $(CURDIR)/telemetry/vector:/etc/vector:ro $(VECTOR_IMAGE) validate --no-environment /etc/vector/vector.yaml
-	docker run --rm --network none -e SIEM_HMAC_KEY=$(VECTOR_TEST_KEY) -v $(CURDIR)/telemetry/vector:/etc/vector:ro $(VECTOR_IMAGE) test /etc/vector/vector.yaml /etc/vector/tests.yaml
+	@# Tuần 10: khoá HMAC là Docker secret → dựng thư mục /run/secrets tạm chứa khoá GIẢ cho container test.
+	@d=$$(mktemp -d) && printf '%s' '$(VECTOR_TEST_KEY)' > $$d/siem_hmac_key && \
+	docker run --rm --network none -v $$d:/run/secrets:ro -v $(CURDIR)/telemetry/vector:/etc/vector:ro $(VECTOR_IMAGE) validate --no-environment /etc/vector/vector.yaml && \
+	docker run --rm --network none -v $$d:/run/secrets:ro -v $(CURDIR)/telemetry/vector:/etc/vector:ro $(VECTOR_IMAGE) test /etc/vector/vector.yaml /etc/vector/tests.yaml; \
+	rc=$$?; rm -rf $$d; exit $$rc
 	python3 telemetry/schema_check.py self
 	python3 telemetry/schema_check.py sync
 
@@ -115,6 +118,9 @@ siem-scan:     ## Scanner SR-10: tìm token/khoá/mã uỷ quyền/bí mật/đ�
 
 vault-secrets: ## Sinh 4 token Vault ngẫu nhiên vào secrets/vault/ (chạy trước `make up` lần đầu; không ghi đè)
 	./scripts/gen-vault-secrets.sh
+
+siem-key:      ## Khoá HMAC giả danh → Docker secret secrets/siem/hmac.key (chuyển từ .env nếu còn; không ghi đè)
+	./scripts/gen-siem-key.sh
 
 kms-test:      ## Vault: 2 khoá Transit, policy tách biệt digester / profile-api, audit, chữ ký kiểm được ngoài Vault
 	./scripts/kms-test.sh
