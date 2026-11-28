@@ -1,0 +1,70 @@
+== A. Hạ tầng
+  [PASS] vault: healthy
+  [PASS] vault-init thoát mã 0
+  [PASS] vault không publish cổng nào ra host
+  [PASS] mạng topic09-kms là internal
+  [PASS] thành viên mạng kms: digester profile-api vault 
+== B. Khoá Transit
+  [PASS] siem-digest: kiểu → ed25519
+  [PASS] pii-enc: kiểu → aes256-gcm96
+  [PASS] pii-enc: khoá dẫn xuất (context gắn ciphertext với bản ghi + trường, tuần 10) → true
+  [PASS] siem-digest: không dẫn xuất → false
+  [PASS] siem-digest: exportable → false
+  [PASS] siem-digest: allow_plaintext_backup → false
+  [PASS] siem-digest: deletion_allowed → false
+  [PASS] pii-enc: exportable → false
+  [PASS] pii-enc: allow_plaintext_backup → false
+  [PASS] pii-enc: deletion_allowed → false
+  [PASS] kể cả root cũng không xoá được pii-enc (deletion_allowed=false)
+  [PASS] policy digester chỉ 1 đường dẫn → path"transit/sign/siem-digest"{capabilities=["update"]}
+  [PASS] policy profile-api chỉ encrypt + decrypt → path"transit/encrypt/pii-enc"{capabilities=["update"]}path"transit/decrypt/pii-enc"{capabilities=["update"]}
+  [PASS] token digester chỉ mang policy digester (không có default) → digester
+  [PASS] token profile-api chỉ mang policy profile-api (không có default) → profile-api
+  [PASS] policy pii-rewrap chỉ 1 đường dẫn (tuần 10) → path"transit/rewrap/pii-enc"{capabilities=["update"]}
+  [PASS] token rewrap chỉ mang policy pii-rewrap (không có default) → pii-rewrap
+== C. Token digester
+  [PASS] ký bằng siem-digest → ok
+  [PASS] encrypt pii-enc bị từ chối → denied
+  [PASS] decrypt pii-enc bị từ chối → denied
+  [PASS] verify siem-digest bị từ chối → denied
+  [PASS] đọc cấu hình khoá bị từ chối → denied
+  [PASS] xoay khoá siem-digest bị từ chối → denied
+  [PASS] export khoá ký bị từ chối → denied
+  [PASS] ký qua đường dẫn /sha2-256 bị từ chối → denied
+  [PASS] liệt kê policy bị từ chối → denied
+  [PASS] lookup-self bị từ chối → denied
+  [PASS] tạo token con bị từ chối → denied
+== D. Token profile-api
+  [PASS] encrypt pii-enc (kèm context) → ok
+  [PASS] ciphertext có version khoá mới nhất (vault:vN:…) → vault:v4
+  [PASS] decrypt pii-enc (đúng context) → ok
+  [PASS] giải mã ra đúng plaintext ban đầu → ok
+  [PASS] decrypt với context KHÁC → bị từ chối (message authentication failed)
+  [PASS] encrypt KHÔNG có context → bị từ chối (khoá dẫn xuất bắt buộc context)
+  [PASS] ký siem-digest bị từ chối → denied
+  [PASS] rewrap bị từ chối → denied
+  [PASS] xoay pii-enc bị từ chối → denied
+  [PASS] đọc cấu hình khoá bị từ chối → denied
+  [PASS] xin data key dạng rõ bị từ chối → denied
+  [PASS] export khoá bị từ chối → denied
+  [PASS] encrypt bằng khoá khác bị từ chối → denied
+  [PASS] liệt kê secrets engine bị từ chối → denied
+== D2. Token rewrap (tuần 10, ST2): CHỈ rewrap pii-enc
+  [PASS] rewrap pii-enc (Vault giải mã + mã hoá lại bên trong, plaintext không ra ngoài) → ok
+  [PASS] token rewrap: decrypt pii-enc bị từ chối → denied
+  [PASS] token rewrap: encrypt pii-enc bị từ chối → denied
+  [PASS] token rewrap: xoay pii-enc bị từ chối → denied
+  [PASS] token rewrap: ký siem-digest bị từ chối → denied
+== E. Kiểm chữ ký ngoài Vault bằng public key đã công bố (kms-public/siem-digest.json)
+  [PASS] openssl xác minh chữ ký Ed25519 của Vault bằng public key đã công bố
+  [PASS] đổi 1 ký tự của thông điệp → chữ ký sai
+== F. Audit device
+  [PASS] audit log có 2188 dòng
+  [PASS] audit ghi 62 lần token-digester bị từ chối (S9 nhìn thấy được)
+  [PASS] audit log không chứa token thô nào (Vault HMAC giá trị)
+  [PASS] audit log không chứa plaintext (dạng rõ lẫn base64)
+== G. Token không lọt ra ngoài (ST4)
+  [PASS] không container nào có token Vault trong biến môi trường
+  [PASS] secrets/vault/ không bị git theo dõi
+
+Kết quả: 0 FAIL

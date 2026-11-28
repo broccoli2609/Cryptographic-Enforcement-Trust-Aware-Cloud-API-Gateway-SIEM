@@ -3,9 +3,9 @@
 # CR-06, S10/H9, FI-4). Cần lab chạy đủ. Mã thoát = số mục FAIL. Mất ~1 phút.
 #   A. hạ tầng digester: healthy, không port, đúng 2 mạng, mount đúng quyền, token không ở env
 #   B. sinh lưu lượng qua gateway (mọi nguồn) rồi ký digest ngay (SIGUSR1)
-#   C. kiểm độc lập bằng telemetry/chain_check.py: event_hash, seq liền mạch, file chuỗi của Vector
+#   C. kiểm độc lập bằng telemetry/chain_check.py (Python) VÀ verify-chain (Go, tuần 10) — hai bản phải khớp: event_hash, seq liền mạch, file chuỗi của Vector
 #      ↔ SIEM, chữ ký Ed25519 (khoá ghim), mắt xích digest, head = H tính lại; Vault transit/verify
-#   D. sổ digest cục bộ = digest trong OpenSearch; sự kiện mới khớp schema 1.1.0
+#   D. sổ digest cục bộ = digest trong OpenSearch; sự kiện mới khớp schema 1.2.0
 #   E. selftest: 6 kiểu sửa/xoá trên bản sao đều bị phát hiện
 #   F. FI-4: Vault treo → digest_failed, KHÔNG có digest nào; Vault chạy lại → digest kế tiếp nối liền
 set -u
@@ -73,6 +73,24 @@ else
   fail "chain_check: $(grep -c LỖI "$TMP/cc.txt") lỗi"
 fi
 sed 's/^/    /' "$TMP/cc.txt"
+# Tuần 10: bản cài thứ hai bằng Go (telemetry/verify-chain, crypto/ed25519) trên CÙNG dữ liệu —
+# hai bản độc lập phải cho đúng cùng báo cáo (trừ dòng kết quả cuối mang tên công cụ).
+if (cd telemetry/verify-chain && go build -trimpath -o "$TMP/verify-chain" ./cmd/verify-chain) 2>"$TMP/vc.build"; then
+  if "$TMP/verify-chain" check --events "$TMP/ev.ndjson" --digests "$TMP/dg.ndjson" --pubkey "$TMP/pub.json" \
+       --pubkey-history "$TMP/pubhist.jsonl" --chain-file "$TMP/chain.jsonl" --epoch "$EPOCH" > "$TMP/vc.txt" 2>&1; then
+    pass "verify-chain (Go) ĐẠT trên cùng dữ liệu"
+  else
+    fail "verify-chain (Go): $(grep -c LỖI "$TMP/vc.txt") lỗi"
+    sed 's/^/    /' "$TMP/vc.txt"
+  fi
+  if diff <(sed '$d' "$TMP/cc.txt") <(sed '$d' "$TMP/vc.txt") > "$TMP/vc.diff"; then
+    pass "verify-chain (Go) và chain_check (Python) cho báo cáo giống hệt nhau ($(sed '$d' "$TMP/vc.txt" | wc -l) dòng)"
+  else
+    fail "verify-chain và chain_check lệch nhau:"; sed 's/^/    /' "$TMP/vc.diff" | head -10
+  fi
+else
+  fail "build verify-chain lỗi: $(head -3 "$TMP/vc.build")"
+fi
 nsrc=$(python3 -c 'import json,sys; print(" ".join(sorted({json.loads(l)["source"] for l in open(sys.argv[1])})))' "$TMP/ev.ndjson")
 for s in envoy auth-svc opa orders-api keycloak vault digester vector; do
   case " $nsrc " in *" $s "*) ;; *) fail "không có sự kiện nào của nguồn $s trong epoch"; ;; esac
@@ -96,7 +114,7 @@ PY
 then pass "sổ /state/digests.jsonl có đúng $(grep -c . "$TMP/ledger.jsonl") digest, cùng chữ ký, cùng thứ tự với OpenSearch"
 else fail "sổ cục bộ khác digest trong OpenSearch"; fi
 if python3 telemetry/schema_check.py siem < "$TMP/ev.ndjson" > "$TMP/sc.txt" 2>&1; then
-  pass "mọi sự kiện của epoch khớp telemetry/schema.json 1.1.0 ($(head -1 "$TMP/sc.txt" | cut -c1-90))"
+  pass "mọi sự kiện của epoch khớp telemetry/schema.json 1.2.0 ($(head -1 "$TMP/sc.txt" | cut -c1-90))"
 else
   fail "schema_check siem: $(grep -m3 LỖI "$TMP/sc.txt" | tr '\n' ' ')"
 fi
@@ -112,6 +130,16 @@ python3 telemetry/chain_check.py selftest --events "$TMP/ev.ndjson" --digests "$
 while IFS= read -r l; do
   case "$l" in *"[PASS]"*) pass "${l#*] }";; *"[FAIL]"*) fail "${l#*] }";; *) echo "  $l";; esac
 done < "$TMP/st.txt"
+if [ -x "$TMP/verify-chain" ]; then
+  "$TMP/verify-chain" selftest --events "$TMP/ev.ndjson" --digests "$TMP/dg.ndjson" --pubkey "$TMP/pub.json" \
+    --pubkey-history "$TMP/pubhist.jsonl" --chain-file "$TMP/chain.jsonl" > "$TMP/vst.txt" 2>&1
+  n=$(grep -c '\[PASS\]' "$TMP/vst.txt")
+  if [ "$n" = "$(grep -c '\[PASS\]' "$TMP/st.txt")" ] && ! grep -q '\[FAIL\]' "$TMP/vst.txt"; then
+    pass "verify-chain (Go) selftest: cả $n kiểu sửa/xoá đều bị phát hiện, giống chain_check"
+  else
+    fail "verify-chain (Go) selftest:"; sed 's/^/    /' "$TMP/vst.txt"
+  fi
+fi
 
 echo "== F. FI-4: Vault ngừng → digester fail-closed"
 n0=$(nlines)

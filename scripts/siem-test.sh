@@ -187,12 +187,13 @@ check $rc "$(wc -l <"$TMP/events.ndjson") sự kiện đều đúng schema; 20 t
 
 # ---------------------------------------------------------------------------------------------
 echo
-echo "## D. Giả danh: principal_hash và aud_hash có đúng là HMAC-SHA256 với khoá trong .env không?"
-# Tính lại ĐỘC LẬP bằng Python (hmac + hashlib), đọc khoá từ .env; không in khoá, không in sub.
+echo "## D. Giả danh: principal_hash và aud_hash có đúng là HMAC-SHA256 với khoá Docker secret không?"
+# Tính lại ĐỘC LẬP bằng Python (hmac + hashlib), đọc khoá từ secrets/siem/hmac.key (tuần 10; trước
+# đó .env) — chính file mà Vector nhận qua Docker secret; không in khoá, không in sub.
 python3 - "$TMP" >"$TMP/d.out" 2>&1 <<'PY'
 import hashlib, hmac, json, sys
 tmp = sys.argv[1]
-key = [l.split("=", 1)[1].strip() for l in open(".env", encoding="utf-8") if l.startswith("SIEM_HMAC_KEY=")][-1].encode()
+key = open("secrets/siem/hmac.key", encoding="utf-8").read().strip().encode()
 users = {u["username"]: u["id"] for u in json.load(open("idp/realm-topic09.json", encoding="utf-8"))["users"] if u.get("id")}
 events = [json.loads(l) for l in open(f"{tmp}/events.ndjson", encoding="utf-8") if l.strip()]
 cases = [l.rstrip("\n").split("\t") for l in open(f"{tmp}/cases.tsv", encoding="utf-8")]
@@ -286,7 +287,7 @@ selftest() { # MÔ_TẢ  DÒNG_DỮ_LIỆU  → scanner phải thoát mã 1
 selftest "JWT trong một trường" "{\"kid\":\"$FAKE\"}"
 selftest "khoá PEM" "{\"iss\":\"$(printf -- '-----%s PRIVATE KEY-----' BEGIN)\"}"
 selftest "mã uỷ quyền" '{"decision_reason":"redirect?code'"="'abcdef123456"}'
-selftest "giá trị khoá HMAC trong .env" "{\"x\":\"$(env_get SIEM_HMAC_KEY)\"}"
+selftest "giá trị khoá HMAC (secrets/siem/hmac.key)" "{\"x\":\"$(siem_hmac_key)\"}"
 selftest "sub thật của một user" "{\"x\":\"$(python3 -c 'import json; print(json.load(open("idp/realm-topic09.json"))["users"][0]["id"])')\"}"
 selftest "username của một user" '{"username":"alice"}'
 if printf '%s\n' '{"source":"envoy","kid":"Plx0cWlevKnBlzy5dCcf7M0PMzmzLi2Bfmfrtlx-3FA","decision_reason":"ok"}' | "$(dirname "$0")/siem-scan.sh" --stdin >/dev/null 2>&1; then

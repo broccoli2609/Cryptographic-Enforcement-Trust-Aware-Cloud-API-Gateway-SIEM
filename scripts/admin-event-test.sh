@@ -35,7 +35,7 @@ for _ in $(seq 1 15); do
   docker compose exec -T opensearch curl -s -H 'Content-Type: application/json' 'http://127.0.0.1:9200/topic09-events/_search' -d "$q" > "$TMP/hits.json"
   [ "$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["hits"]["hits"]))' "$TMP/hits.json")" -ge 2 ] && break
 done
-KEY=$(env_get SIEM_HMAC_KEY)
+KEY=$(siem_hmac_key)
 python3 - "$TMP/hits.json" "$TGT" <<PY > "$TMP/check.txt"
 import hashlib, hmac, json, sys
 hits = [h["_source"] for h in json.load(open(sys.argv[1]))["hits"]["hits"]]

@@ -1,14 +1,14 @@
 COMPOSE ?= docker compose
 
-.PHONY: up down ps logs smoke test env-check perf-check certs batch-key realm pkce pkce-negative cc tls gateway-test failclosed evidence policy-test authz-test dpop-client dpop-login dpop-test object-authz-test schema-test vector-validate siem-mapping siem-test siem-scan siem-search vault-secrets kms-test chain-test digest-now admin-event-test hunt hunt-test siem-dashboard
+.PHONY: up down ps logs smoke test env-check perf-check certs batch-key realm pkce pkce-negative cc tls gateway-test failclosed evidence policy-test authz-test dpop-client dpop-login dpop-test object-authz-test schema-test vector-validate siem-mapping siem-test siem-scan siem-search vault-secrets siem-key kms-test chain-test verify-chain storage-test scenarios scenarios-quick digest-now admin-event-test hunt hunt-test siem-dashboard
 
 OPA_IMAGE ?= openpolicyagent/opa:1.21.4-static
 VECTOR_IMAGE ?= timberio/vector:0.60.0-alpine
 # Khoá GIẢ, chỉ dùng cho unit test của đường ống Vector (telemetry/vector/tests.yaml có một
-# known-answer test tính sẵn theo khoá này). Khoá thật là SIEM_HMAC_KEY trong .env.
+# known-answer test tính sẵn theo khoá này). Khoá thật là Docker secret secrets/siem/hmac.key (tuần 10).
 VECTOR_TEST_KEY ?= unit-test-key-not-a-secret-0123456789abcdef
 
-up:            ## Build và chạy lab nền (cần đã chạy `make certs` và `make vault-secrets` một lần)
+up:            ## Build và chạy lab nền (cần đã chạy `make certs`, `make vault-secrets`, `make siem-key` một lần)
 	$(COMPOSE) up -d --build
 
 down:          ## Dừng lab (giữ dữ liệu Keycloak)
@@ -20,13 +20,14 @@ ps:            ## Trạng thái các container
 logs:          ## Xem log liên tục
 	$(COMPOSE) logs -f --tail=50
 
-smoke:         ## Kiểm nhanh lab sau khi up (32 PASS là đạt — tuần 9)
+smoke:         ## Kiểm nhanh lab sau khi up (34 PASS là đạt — tuần 10)
 	./scripts/smoke-test.sh
 
-test:          ## Unit test của backend, auth-svc, digester
+test:          ## Unit test của backend, auth-svc, digester, verify-chain
 	cd workloads && go test ./...
 	cd gateway/auth-svc && go test ./...
 	cd telemetry/digester && go test ./...
+	cd telemetry/verify-chain && go test ./...
 
 env-check:     ## Kiểm Docker, Go, perf trên máy
 	./scripts/check-env.sh
@@ -97,8 +98,11 @@ schema-test:   ## Log THÔ của 5 nguồn ↔ telemetry/schema.json (27 trườ
 	./scripts/telemetry-schema-test.sh
 
 vector-validate: ## Kiểm vector.yaml + unit test đường ống + schema/allow-list/mapping khớp nhau (không cần lab chạy)
-	docker run --rm --network none -e SIEM_HMAC_KEY=$(VECTOR_TEST_KEY) -v $(CURDIR)/telemetry/vector:/etc/vector:ro $(VECTOR_IMAGE) validate --no-environment /etc/vector/vector.yaml
-	docker run --rm --network none -e SIEM_HMAC_KEY=$(VECTOR_TEST_KEY) -v $(CURDIR)/telemetry/vector:/etc/vector:ro $(VECTOR_IMAGE) test /etc/vector/vector.yaml /etc/vector/tests.yaml
+	@# Tuần 10: khoá HMAC là Docker secret → dựng thư mục /run/secrets tạm chứa khoá GIẢ cho container test.
+	@d=$$(mktemp -d) && printf '%s' '$(VECTOR_TEST_KEY)' > $$d/siem_hmac_key && \
+	docker run --rm --network none -v $$d:/run/secrets:ro -v $(CURDIR)/telemetry/vector:/etc/vector:ro $(VECTOR_IMAGE) validate --no-environment /etc/vector/vector.yaml && \
+	docker run --rm --network none -v $$d:/run/secrets:ro -v $(CURDIR)/telemetry/vector:/etc/vector:ro $(VECTOR_IMAGE) test /etc/vector/vector.yaml /etc/vector/tests.yaml; \
+	rc=$$?; rm -rf $$d; exit $$rc
 	python3 telemetry/schema_check.py self
 	python3 telemetry/schema_check.py sync
 
@@ -113,14 +117,31 @@ siem-scan:     ## Scanner SR-10: tìm token/khoá/mã uỷ quyền/bí mật/đ�
 
 # --- Tuần 9: Vault Transit, hash chain, digest ---
 
-vault-secrets: ## Sinh 3 token Vault ngẫu nhiên vào secrets/vault/ (chạy trước `make up` lần đầu; không ghi đè)
+vault-secrets: ## Sinh 4 token Vault ngẫu nhiên vào secrets/vault/ (chạy trước `make up` lần đầu; không ghi đè)
 	./scripts/gen-vault-secrets.sh
+
+siem-key:      ## Khoá HMAC giả danh → Docker secret secrets/siem/hmac.key (chuyển từ .env nếu còn; không ghi đè)
+	./scripts/gen-siem-key.sh
 
 kms-test:      ## Vault: 2 khoá Transit, policy tách biệt digester / profile-api, audit, chữ ký kiểm được ngoài Vault
 	./scripts/kms-test.sh
 
-chain-test:    ## Hash chain + digest ký bằng Vault đầu-cuối, kiểm độc lập, 6 kiểu sửa/xoá, FI-4 (Vault treo)
+chain-test:    ## Hash chain + digest ký bằng Vault đầu-cuối, kiểm độc lập (Python + Go), 6 kiểu sửa/xoá, FI-4 (Vault treo)
 	./scripts/chain-test.sh
+
+verify-chain:  ## Tuần 10: người kiểm xác minh chuỗi + digest của epoch hiện tại bằng verify-chain (Go) — check + selftest
+	./scripts/verify-chain.sh
+
+# --- Tuần 10: Secure Storage, generator S0–S11 ---
+
+storage-test:  ## ST1–ST4 + FI-4 của profile-api: ciphertext trên đĩa, tráo ciphertext, Vault sealed/treo, token/policy sai, rotate + rewrap, không secret trong env
+	./scripts/storage-test.sh
+
+scenarios:     ## Generator S0–S11 (~7 phút, gồm token hết hạn thật) → dataset/labels-<run>.jsonl + labeled-<run>.ndjson
+	./scripts/scenario-test.sh
+
+scenarios-quick: ## Như trên nhưng bỏ ca token hết hạn thật (~2 phút)
+	./scripts/scenario-test.sh --quick
 
 digest-now:    ## Bắt digester ký digest ngay (không chờ 5 phút)
 	$(COMPOSE) kill -s USR1 digester
@@ -141,7 +162,7 @@ siem-search:   ## In 20 sự kiện mới nhất trong SIEM (OpenSearch không c
 	@$(COMPOSE) exec -T opensearch curl -s -H 'Content-Type: application/json' 'http://127.0.0.1:9200/topic09-events/_search?size=20' \
 	  -d '{"sort":[{"event_time":"desc"}]}' | python3 -c 'import json,sys; [print(json.dumps(h["_source"], ensure_ascii=False, sort_keys=True)) for h in json.load(sys.stdin)["hits"]["hits"]]'
 
-evidence:      ## Chạy lại mọi kiểm tra tuần 3–8 và lưu vào docs/evidence, docs/traces
+evidence:      ## Chạy lại mọi kiểm tra tuần 3–10 và lưu vào docs/evidence, docs/traces
 	./scripts/check-realm.sh > docs/evidence/realm-topic09-$$(date +%F).txt
 	./scripts/token-claims.sh > docs/evidence/token-claims-$$(date +%F).txt
 	./scripts/pkce-login.sh alice > docs/traces/pkce-auth-code-$$(date +%F).txt
@@ -160,6 +181,9 @@ evidence:      ## Chạy lại mọi kiểm tra tuần 3–8 và lưu vào docs/
 	./scripts/siem-test.sh > docs/evidence/siem-pipeline-$$(date +%F).txt
 	./scripts/kms-test.sh > docs/evidence/kms-vault-$$(date +%F).txt
 	./scripts/chain-test.sh > docs/evidence/hash-chain-digest-$$(date +%F).txt
+	./scripts/verify-chain.sh > docs/evidence/verify-chain-$$(date +%F).txt
+	./scripts/storage-test.sh > docs/evidence/secure-storage-$$(date +%F).txt
+	./scripts/scenario-test.sh --quick > docs/evidence/scenarios-$$(date +%F).txt
 	./scripts/admin-event-test.sh > docs/evidence/admin-events-$$(date +%F).txt
 	./scripts/hunt-test.sh > docs/evidence/hunts-$$(date +%F).txt
 	./scripts/siem-dashboard.sh

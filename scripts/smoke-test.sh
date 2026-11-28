@@ -112,16 +112,34 @@ for _ in $(seq 1 10); do
 done
 if [ "${n:-0}" -ge 3 ]; then pass "Đường ống telemetry sống: 3 request 401 vừa rồi đã thành sự kiện Envoy trong SIEM"; else fail "SIEM chỉ nhận ${n:-0}/3 sự kiện Envoy sau 20 s (xem: docker compose logs vector)"; fi
 
-# --- KMS (tuần 9): Vault dev + Transit, digester. Không cổng; mạng kms internal (TB4) ---
+# --- KMS (tuần 9–10): Vault server mode + Transit, digester, profile-api. Không cổng; mạng kms internal (TB4) ---
 pub="$(docker port "$(docker compose ps -q vault)" 2>/dev/null)$(docker port "$(docker compose ps -q digester)" 2>/dev/null)"
 if [ -z "$pub" ]; then pass "Vault và digester không publish cổng nào ra host"; else fail "KMS đang publish cổng ra host: $pub"; fi
 members=$(docker network inspect topic09-kms -f '{{range .Containers}}{{.Name}} {{end}}' 2>/dev/null | tr ' ' '\n' | sed -E 's/^topic09-lab-//; s/-[0-9]+$//' | grep . | sort | tr '\n' ' ')
 internal=$(docker network inspect topic09-kms -f '{{.Internal}}' 2>/dev/null)
-if [ "$members" = "digester vault " ] && [ "$internal" = true ]; then
-  pass "Mạng topic09-kms (internal) chỉ có digester + vault"
+if [ "$members" = "digester profile-api vault " ] && [ "$internal" = true ]; then
+  pass "Mạng topic09-kms (internal) chỉ có digester + profile-api + vault"
 else
-  fail "Mạng topic09-kms: thành viên '$members', internal=$internal (muốn 'digester vault', true)"
+  fail "Mạng topic09-kms: thành viên '$members', internal=$internal (muốn 'digester profile-api vault', true)"
 fi
+# Tuần 10: Vault server mode đã init + unseal (khoá sống qua restart, không còn chế độ dev).
+health=$(docker compose exec -T vault wget -q -O - 'http://127.0.0.1:8200/v1/sys/health?sealedcode=200&uninitcode=200' 2>/dev/null)
+if printf '%s' "$health" | grep -q '"initialized":true' && printf '%s' "$health" | grep -q '"sealed":false' &&
+  docker inspect -f '{{json .Config.Entrypoint}}' "$(docker compose ps -q vault)" | grep -q 'config=/kms/vault.hcl'; then
+  pass "Vault server mode (kms/vault.hcl): đã init, đã unseal"
+else
+  fail "Vault chưa ở server mode đã unseal (chạy: docker compose up -d vault-init)"
+fi
+# Tuần 10 (ST1 rút gọn): file dữ liệu của profile-api chỉ có ciphertext Transit ở trường nhạy cảm.
+st1=$(docker run --rm --network none -v topic09-lab_profile-data:/d:ro busybox:1.37 cat /d/profiles.json 2>/dev/null |
+  python3 -c 'import json,sys,re
+d = json.load(sys.stdin); ct = re.compile(r"^vault:v[1-9][0-9]*:[A-Za-z0-9+/]+=*$")
+bad = [r["user_id"][:8] for r in d["records"] if not (ct.match(r["salary_band"]) and ct.match(r["display_name"]))]
+print("ok %d" % len(d["records"]) if not bad and d["records"] else "bad")' 2>/dev/null)
+case "$st1" in
+  "ok "*) pass "profile-data: ${st1#ok } hồ sơ, salary_band + display_name đều là ciphertext vault:vN:" ;;
+  *) fail "profile-data: không đọc được hoặc có trường nhạy cảm không phải ciphertext" ;;
+esac
 init=$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$(docker compose ps -aq vault-init)" 2>/dev/null)
 if [ "$init" = "exited 0" ]; then pass "vault-init đã dựng khoá/policy/token/audit rồi thoát mã 0"; else fail "vault-init: ${init:-không có} (muốn 'exited 0')"; fi
 # Ký ngay một digest (SIGUSR1) rồi chờ log digest_signed — đủ cả vòng Vector → file chuỗi →

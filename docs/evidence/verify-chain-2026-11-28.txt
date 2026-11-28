@@ -1,0 +1,14 @@
+verify-chain — epoch 20261128T055922Z-cb44edb3: 2887 sự kiện, 132 digest, file chuỗi tới seq 2884
+  khoá ghim: 1 version hiện tại + 2 khoá trong lịch sử công bố
+== check
+  epoch 20261128T055922Z-cb44edb3: 2887 sự kiện, seq 1..2887, 0 hash sai
+  file chuỗi epoch 20261128T055922Z-cb44edb3: 2884 bản ghi đối chiếu
+  132 digest, mới nhất #132 lúc 2026-11-28T06:39:03.636414358Z phủ 2881..2884
+Kết quả verify-chain: ĐẠT
+== selftest (sửa/xoá thử trên bản sao trong bộ nhớ)
+  [PASS] sửa một trường của sự kiện (giữ event_hash cũ) → phát hiện: epoch 20261128T055922Z-cb44edb3 seq 1443 (profile-api/backend_request): event_hash KHÔNG k
+  [PASS] sửa sự kiện VÀ tính lại event_hash → phát hiện: digest 128: head đã ký ≠ H(1602) tính lại từ sự kiện — chuỗi bị sửa
+  [PASS] xoá một sự kiện → phát hiện: digest 128: thiếu sự kiện seq 1443 (digest không khai là khoảng thiếu) — bị xoá
+  [PASS] xoá một sự kiện (đối chiếu file chuỗi của Vector) → phát hiện: epoch 20261128T055922Z-cb44edb3 seq 1443: có trong file chuỗi của Vector nhưng KHÔNG có tr
+  [PASS] sửa head của digest → phát hiện: digest 132: signed_payload khác các trường của digest — trường bị sửa
+  [PASS] xoá một digest → phát hiện: digest đầu tiên có digest_seq 2 ≠ 1 — mất digest ở đầu

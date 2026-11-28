@@ -9,7 +9,11 @@
 // owner_id / user_id là claim sub của Keycloak. sub cố định vì idp/realm-topic09.json ghim "id"
 // của từng user — realm import trên máy sạch cho ra đúng các sub này.
 //
-// Dữ liệu chỉ nằm trong bộ nhớ: restart container là về lại trạng thái fixture.
+// orders-api: dữ liệu chỉ nằm trong bộ nhớ, restart container là về lại trạng thái fixture.
+// profile-api (tuần 10, Secure Storage): fixture chỉ dùng để SEED lần khởi động đầu — display_name
+// và salary_band được mã hoá qua Vault Transit rồi mới ghi vào /data/profiles.json (volume
+// profile-data); các lần sau nạp từ file đó. File này trong git vẫn là dữ liệu GIẢ dạng rõ (ST1 quét
+// volume và log, không quét fixture — báo cáo ghi rõ).
 package fixtures
 
 import _ "embed"

@@ -483,7 +483,7 @@ tests:
               assert_eq!(.idp_event, "ADMIN_CREATE")
               assert_eq!(.admin_resource_type, "REALM_ROLE_MAPPING")
               assert_eq!(.admin_resource_path, "users/{id}/role-mappings/realm")
-              k = get_env_var!("SIEM_HMAC_KEY")
+              k = "SECRET[siem.siem_hmac_key]"
               assert_eq!(.admin_target_hash, encode_base16(hmac("principal:d4e5f6a7-0000-4000-8000-00000000dddd", k)), "đích phải băm giống principal_hash")
               assert_eq!(.principal_hash, encode_base16(hmac("principal:ad000000-0000-4000-8000-00000000cccc", k)), "người thao tác (admin) bị băm")
               j = encode_json(.)

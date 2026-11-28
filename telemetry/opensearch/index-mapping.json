@@ -220,6 +220,10 @@
     "status_code": {
       "type": "long"
     },
+    "storage_error": {
+      "ignore_above": 512,
+      "type": "keyword"
+    },
     "subject_dept": {
       "ignore_above": 512,
       "type": "keyword"

@@ -28,11 +28,21 @@
 # Ba điều về bảo mật (SR-10, TB5):
 #   - "Nguồn" của sự kiện là CONTAINER mà Docker đọc log, không phải trường "service" trong
 #     dòng log. Một backend bị chiếm không tự xưng là auth-svc trong SIEM được.
-#   - Khoá HMAC đọc từ biến môi trường lúc chạy (get_env_var), không nằm trong file này.
+#   - Khoá HMAC là Docker secret (tuần 10, luật 8, ST4): Vector đọc file /run/secrets/siem_hmac_key
+#     bằng secret backend "directory" lúc nạp cấu hình (SECRET[siem.siem_hmac_key] trong VRL) —
+#     không nằm trong file này, không nằm trong biến môi trường (docker inspect không thấy).
 #   - Vector đọc log qua /var/run/docker.sock (mount chỉ đọc). Ai điều khiển được Vector thì
 #     gọi được Docker API — rủi ro còn lại, đã ghi ở T11/TB6.
 
 data_dir: /var/lib/vector
+
+# Tuần 10: secret backend. Mỗi file trong /run/secrets là một secret, tên = tên file. Bỏ ký tự
+# xuống dòng cuối file. Thiếu file → Vector không khởi động (không bao giờ chạy với khoá rỗng).
+secret:
+  siem:
+    type: directory
+    path: /run/secrets
+    remove_trailing_whitespace: true
 
 # API nội bộ chỉ để Docker healthcheck gọi /health; nghe trên loopback của container.
 api:
@@ -215,8 +225,10 @@ transforms:
       svc = to_string(.label."com.docker.compose.service") ?? ""
       if svc != "orders-api" && svc != "profile-api" { abort }
 
+      # Tuần 10: profile-api thêm kms_calls, kms_key_version, storage_error (Secure Storage, FI-4).
       keep = ["event_time", "request_id", "method", "route_template", "status_code",
-              "backend_object_authz", "backend_authz_reason", "backend_redacted_fields", "duration_ms"]
+              "backend_object_authz", "backend_authz_reason", "backend_redacted_fields", "duration_ms",
+              "kms_calls", "kms_key_version", "storage_error"]
       ev = filter(r) -> |k, _v| { includes(keep, k) }
       ev.source = svc
       ev.event_type = "backend_request"
@@ -375,9 +387,10 @@ transforms:
     drop_on_error: true
     drop_on_abort: true
     source: |
-      # Khoá HMAC (tài sản #14) lấy từ môi trường lúc chạy. Thiếu khoá → lỗi → sự kiện bị bỏ:
-      # thà mất sự kiện còn hơn đưa định danh thật vào SIEM.
-      key = get_env_var!("SIEM_HMAC_KEY")
+      # Khoá HMAC (tài sản #14) từ Docker secret (secret backend ở đầu file; tuần 10 thay
+      # get_env_var). Khoá ngắn hơn 32 ký tự → sự kiện bị bỏ: thà mất sự kiện còn hơn đưa định
+      # danh thật vào SIEM. gen-siem-key.sh chỉ chấp nhận khoá chữ-số (an toàn trong chuỗi VRL).
+      key = "SECRET[siem.siem_hmac_key]"
       if strlen(key) < 32 { abort }
       flagged = false
 
@@ -427,7 +440,8 @@ transforms:
                  "tls_version", "tls_cipher",
                  "kms_path", "kms_operation", "kms_client", "kms_policies", "kms_key_version",
                  "digest_seq", "digest_epoch", "digest_first_seq", "digest_last_seq",
-                 "admin_resource_type", "admin_resource_path", "admin_target_hash"]
+                 "admin_resource_type", "admin_resource_path", "admin_target_hash",
+                 "storage_error"]
       # chain_epoch, chain_seq, event_hash KHÔNG có ở đây: chỉ chain_seq/chain_hash phía sau được
       # đặt chúng. Một dòng log tự ghi "chain_seq": 1 sẽ bị bỏ ngay tại đây.
       . = filter(.) -> |k, _v| { includes(allowed, k) }
