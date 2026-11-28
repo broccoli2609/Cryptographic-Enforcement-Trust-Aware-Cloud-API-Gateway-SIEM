@@ -113,7 +113,7 @@ siem-scan:     ## Scanner SR-10: tìm token/khoá/mã uỷ quyền/bí mật/đ�
 
 # --- Tuần 9: Vault Transit, hash chain, digest ---
 
-vault-secrets: ## Sinh 3 token Vault ngẫu nhiên vào secrets/vault/ (chạy trước `make up` lần đầu; không ghi đè)
+vault-secrets: ## Sinh 4 token Vault ngẫu nhiên vào secrets/vault/ (chạy trước `make up` lần đầu; không ghi đè)
 	./scripts/gen-vault-secrets.sh
 
 kms-test:      ## Vault: 2 khoá Transit, policy tách biệt digester / profile-api, audit, chữ ký kiểm được ngoài Vault

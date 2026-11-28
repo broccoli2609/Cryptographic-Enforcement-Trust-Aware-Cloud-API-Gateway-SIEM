@@ -4,7 +4,9 @@
 #   A. hạ tầng: vault healthy, không port, mạng kms internal, vault-init xong
 #   B. 2 khoá đúng kiểu, không export, không backup dạng rõ, không xoá được
 #   C. token digester: CHỈ ký siem-digest — mọi việc khác bị từ chối
-#   D. token profile-api: CHỈ encrypt/decrypt pii-enc — mọi việc khác bị từ chối
+#   D. token profile-api: CHỈ encrypt/decrypt pii-enc (khoá dẫn xuất: kèm context; context khác
+#      hoặc thiếu context → bị từ chối, tuần 10) — mọi việc khác bị từ chối
+#   D2. token rewrap (tuần 10): CHỈ rewrap pii-enc — không decrypt/encrypt/rotate/ký được
 #   E. chữ ký kiểm được NGOÀI Vault bằng public key đã công bố (openssl, Ed25519)
 #   F. audit log: có dấu vết cả lần bị từ chối; không chứa token/plaintext thô
 #   G. token không nằm trong biến môi trường của container nào, không bị git theo dõi (ST4)
@@ -46,8 +48,12 @@ in_kms() { docker compose run --rm --no-deps -T --entrypoint sh vault-init -s; }
 in_kms > "$TMP/probe" 2>"$TMP/probe.err" <<'EOF'
 export VAULT_ADDR=http://vault:8200
 R=/run/secrets/vault_root_token D=/run/secrets/vault_token_digester P=/run/secrets/vault_token_profile
+W=/run/secrets/vault_token_rewrap
 MSG=$(printf 'topic09 digest test' | base64)
 SECRET_PT=$(printf 'kms-test-plaintext-7f3a' | base64)
+# Tuần 10: pii-enc là khoá DẪN XUẤT — mọi lời gọi phải kèm context (base64).
+CTX=$(printf 'topic09/kms-test|probe|field' | base64)
+CTX2=$(printf 'topic09/kms-test|other|field' | base64)
 # try MÃ FILE_TOKEN lệnh… → in "MÃ ok" hoặc "MÃ denied"/"MÃ err:<dòng lỗi của Vault>".
 # Đầu ra khi thành công giữ trong biến LAST (container chỉ đọc, không ghi được file tạm).
 try() {
@@ -58,7 +64,7 @@ try() {
 }
 # --- B (root): thuộc tính khoá
 for k in siem-digest pii-enc; do
-  for f in type exportable deletion_allowed allow_plaintext_backup latest_version; do
+  for f in type exportable deletion_allowed allow_plaintext_backup latest_version derived; do
     echo "keyattr_${k}_$f $(VAULT_TOKEN=$(cat $R) vault read -field=$f transit/keys/$k 2>/dev/null)"
   done
 done
@@ -66,6 +72,8 @@ echo "policy_digester $(VAULT_TOKEN=$(cat $R) vault policy read digester | grep 
 echo "policy_profile $(VAULT_TOKEN=$(cat $R) vault policy read profile-api | grep -v '^ *#' | tr -d ' \n')"
 echo "tokpol_digester $(VAULT_TOKEN=$(cat $R) vault write -field=policies auth/token/lookup token=@$D 2>/dev/null | tr -d '[] ')"
 echo "tokpol_profile $(VAULT_TOKEN=$(cat $R) vault write -field=policies auth/token/lookup token=@$P 2>/dev/null | tr -d '[] ')"
+echo "policy_rewrap $(VAULT_TOKEN=$(cat $R) vault policy read pii-rewrap | grep -v '^ *#' | tr -d ' \n')"
+echo "tokpol_rewrap $(VAULT_TOKEN=$(cat $R) vault write -field=policies auth/token/lookup token=@$W 2>/dev/null | tr -d '[] ')"
 # --- C: digester
 try d_sign      $D vault write -field=signature transit/sign/siem-digest input="$MSG"
 [ -n "$LAST" ] && echo "sig $LAST"
@@ -80,12 +88,21 @@ try d_policies  $D vault policy list
 try d_lookself  $D vault token lookup
 try d_mktoken   $D vault token create -policy=digester
 # --- D: profile-api
-try p_encrypt   $P vault write -field=ciphertext transit/encrypt/pii-enc plaintext="$SECRET_PT"
+try p_encrypt   $P vault write -field=ciphertext transit/encrypt/pii-enc plaintext="$SECRET_PT" context="$CTX"
 if [ -n "$LAST" ]; then
   CT=$LAST; echo "ct_prefix $(printf '%s' "$CT" | cut -d: -f1-2)"
-  try p_decrypt $P vault write -field=plaintext transit/decrypt/pii-enc ciphertext="$CT"
+  try p_decrypt $P vault write -field=plaintext transit/decrypt/pii-enc ciphertext="$CT" context="$CTX"
   [ "$LAST" = "$SECRET_PT" ] && echo "roundtrip ok" || echo "roundtrip err:mismatch"
+  # khoá dẫn xuất: context khác → không giải mã được (ciphertext gắn với đúng ô dữ liệu)
+  try p_wrongctx $P vault write -field=plaintext transit/decrypt/pii-enc ciphertext="$CT" context="$CTX2"
+  # --- E2: token rewrap (tuần 10) CHỈ rewrap — không đọc được dữ liệu
+  try w_rewrap  $W vault write -field=ciphertext transit/rewrap/pii-enc ciphertext="$CT" context="$CTX"
+  try w_decrypt $W vault write transit/decrypt/pii-enc ciphertext="$CT" context="$CTX"
 fi
+try p_noctx     $P vault write transit/encrypt/pii-enc plaintext="$SECRET_PT"
+try w_encrypt   $W vault write transit/encrypt/pii-enc plaintext="$SECRET_PT" context="$CTX"
+try w_rotate    $W vault write -f transit/keys/pii-enc/rotate
+try w_sign      $W vault write transit/sign/siem-digest input="$MSG"
 try p_sign      $P vault write transit/sign/siem-digest input="$MSG"
 try p_rewrap    $P vault write transit/rewrap/pii-enc ciphertext=vault:v1:AAAA
 try p_rotate    $P vault write -f transit/keys/pii-enc/rotate
@@ -107,6 +124,8 @@ expect() { # expect MÃ MONG_ĐỢI MÔ_TẢ
 echo "== B. Khoá Transit"
 expect keyattr_siem-digest_type ed25519 "siem-digest: kiểu"
 expect keyattr_pii-enc_type aes256-gcm96 "pii-enc: kiểu"
+expect keyattr_pii-enc_derived true "pii-enc: khoá dẫn xuất (context gắn ciphertext với bản ghi + trường, tuần 10)"
+expect keyattr_siem-digest_derived false "siem-digest: không dẫn xuất"
 for k in siem-digest pii-enc; do
   expect "keyattr_${k}_exportable" false "$k: exportable"
   expect "keyattr_${k}_allow_plaintext_backup" false "$k: allow_plaintext_backup"
@@ -120,6 +139,8 @@ expect policy_digester 'path"transit/sign/siem-digest"{capabilities=["update"]}'
 expect policy_profile 'path"transit/encrypt/pii-enc"{capabilities=["update"]}path"transit/decrypt/pii-enc"{capabilities=["update"]}' "policy profile-api chỉ encrypt + decrypt"
 expect tokpol_digester digester "token digester chỉ mang policy digester (không có default)"
 expect tokpol_profile profile-api "token profile-api chỉ mang policy profile-api (không có default)"
+expect policy_rewrap 'path"transit/rewrap/pii-enc"{capabilities=["update"]}' "policy pii-rewrap chỉ 1 đường dẫn (tuần 10)"
+expect tokpol_rewrap pii-rewrap "token rewrap chỉ mang policy pii-rewrap (không có default)"
 
 echo "== C. Token digester"
 expect d_sign ok "ký bằng siem-digest"
@@ -130,13 +151,28 @@ for x in d_encrypt:"encrypt pii-enc" d_decrypt:"decrypt pii-enc" d_verify:"verif
 done
 
 echo "== D. Token profile-api"
-expect p_encrypt ok "encrypt pii-enc"
-expect ct_prefix vault:v1 "ciphertext có version khoá (vault:v1:…)"
-expect p_decrypt ok "decrypt pii-enc"
+expect p_encrypt ok "encrypt pii-enc (kèm context)"
+# version = latest_version hiện tại (tuần 10: xoay khoá trong storage-test làm số tăng dần)
+expect ct_prefix "vault:v$(get keyattr_pii-enc_latest_version)" "ciphertext có version khoá mới nhất (vault:vN:…)"
+expect p_decrypt ok "decrypt pii-enc (đúng context)"
 expect roundtrip ok "giải mã ra đúng plaintext ban đầu"
+case "$(get p_wrongctx)" in
+  err:*authentication*) pass "decrypt với context KHÁC → bị từ chối (message authentication failed)" ;;
+  *) fail "decrypt với context khác → '$(get p_wrongctx)' (muốn lỗi xác thực GCM)" ;;
+esac
+case "$(get p_noctx)" in
+  err:*context*) pass "encrypt KHÔNG có context → bị từ chối (khoá dẫn xuất bắt buộc context)" ;;
+  *) fail "encrypt không context → '$(get p_noctx)' (muốn lỗi missing context)" ;;
+esac
 for x in p_sign:"ký siem-digest" p_rewrap:"rewrap" p_rotate:"xoay pii-enc" p_readkey:"đọc cấu hình khoá" \
          p_datakey:"xin data key dạng rõ" p_export:"export khoá" p_otherkey:"encrypt bằng khoá khác" p_sys:"liệt kê secrets engine"; do
   expect "${x%%:*}" denied "${x#*:} bị từ chối"
+done
+
+echo "== D2. Token rewrap (tuần 10, ST2): CHỈ rewrap pii-enc"
+expect w_rewrap ok "rewrap pii-enc (Vault giải mã + mã hoá lại bên trong, plaintext không ra ngoài)"
+for x in w_decrypt:"decrypt pii-enc" w_encrypt:"encrypt pii-enc" w_rotate:"xoay pii-enc" w_sign:"ký siem-digest"; do
+  expect "${x%%:*}" denied "token rewrap: ${x#*:} bị từ chối"
 done
 
 echo "== E. Kiểm chữ ký ngoài Vault bằng public key đã công bố (kms-public/siem-digest.json)"
