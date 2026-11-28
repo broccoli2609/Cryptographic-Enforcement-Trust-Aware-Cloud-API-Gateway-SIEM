@@ -1,6 +1,6 @@
 COMPOSE ?= docker compose
 
-.PHONY: up down ps logs smoke test env-check perf-check certs batch-key realm pkce pkce-negative cc tls gateway-test failclosed evidence policy-test authz-test dpop-client dpop-login dpop-test object-authz-test schema-test vector-validate siem-mapping siem-test siem-scan siem-search vault-secrets siem-key kms-test chain-test digest-now admin-event-test hunt hunt-test siem-dashboard
+.PHONY: up down ps logs smoke test env-check perf-check certs batch-key realm pkce pkce-negative cc tls gateway-test failclosed evidence policy-test authz-test dpop-client dpop-login dpop-test object-authz-test schema-test vector-validate siem-mapping siem-test siem-scan siem-search vault-secrets siem-key kms-test chain-test verify-chain digest-now admin-event-test hunt hunt-test siem-dashboard
 
 OPA_IMAGE ?= openpolicyagent/opa:1.21.4-static
 VECTOR_IMAGE ?= timberio/vector:0.60.0-alpine
@@ -23,10 +23,11 @@ logs:          ## Xem log liên tục
 smoke:         ## Kiểm nhanh lab sau khi up (34 PASS là đạt — tuần 10)
 	./scripts/smoke-test.sh
 
-test:          ## Unit test của backend, auth-svc, digester
+test:          ## Unit test của backend, auth-svc, digester, verify-chain
 	cd workloads && go test ./...
 	cd gateway/auth-svc && go test ./...
 	cd telemetry/digester && go test ./...
+	cd telemetry/verify-chain && go test ./...
 
 env-check:     ## Kiểm Docker, Go, perf trên máy
 	./scripts/check-env.sh
@@ -125,8 +126,11 @@ siem-key:      ## Khoá HMAC giả danh → Docker secret secrets/siem/hmac.key 
 kms-test:      ## Vault: 2 khoá Transit, policy tách biệt digester / profile-api, audit, chữ ký kiểm được ngoài Vault
 	./scripts/kms-test.sh
 
-chain-test:    ## Hash chain + digest ký bằng Vault đầu-cuối, kiểm độc lập, 6 kiểu sửa/xoá, FI-4 (Vault treo)
+chain-test:    ## Hash chain + digest ký bằng Vault đầu-cuối, kiểm độc lập (Python + Go), 6 kiểu sửa/xoá, FI-4 (Vault treo)
 	./scripts/chain-test.sh
+
+verify-chain:  ## Tuần 10: người kiểm xác minh chuỗi + digest của epoch hiện tại bằng verify-chain (Go) — check + selftest
+	./scripts/verify-chain.sh
 
 digest-now:    ## Bắt digester ký digest ngay (không chờ 5 phút)
 	$(COMPOSE) kill -s USR1 digester
@@ -166,6 +170,7 @@ evidence:      ## Chạy lại mọi kiểm tra tuần 3–8 và lưu vào docs/
 	./scripts/siem-test.sh > docs/evidence/siem-pipeline-$$(date +%F).txt
 	./scripts/kms-test.sh > docs/evidence/kms-vault-$$(date +%F).txt
 	./scripts/chain-test.sh > docs/evidence/hash-chain-digest-$$(date +%F).txt
+	./scripts/verify-chain.sh > docs/evidence/verify-chain-$$(date +%F).txt
 	./scripts/admin-event-test.sh > docs/evidence/admin-events-$$(date +%F).txt
 	./scripts/hunt-test.sh > docs/evidence/hunts-$$(date +%F).txt
 	./scripts/siem-dashboard.sh
